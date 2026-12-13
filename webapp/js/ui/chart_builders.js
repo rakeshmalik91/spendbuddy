@@ -1528,6 +1528,13 @@ export function cancelScheduledInlineEdit() {
     renderScheduledTransactions();
 }
 
+function getScheduledEditAmountStr(st) {
+    if (st.amountExpression) return st.amountExpression;
+    const isNegative = st.txnType === 'Refund' || st.txnType === 'Income' || st.amount < 0;
+    const signedAmt = isNegative ? -Math.abs(st.amount) : Math.abs(st.amount);
+    return signedAmt % 1 === 0 ? signedAmt.toString() : signedAmt.toFixed(2);
+}
+
 export function isScheduledInlineEditModified(idx) {
     const st = state.scheduledTransactions[idx];
     if (!st) return false;
@@ -1538,11 +1545,7 @@ export function isScheduledInlineEditModified(idx) {
     const noteInput = document.getElementById(`sched-inline-note-${idx}`);
     if (!amtInput) return false;
 
-    const initialAmtStr = st.amountExpression || (
-        Math.abs(st.amount) % 1 === 0
-            ? Math.abs(st.amount).toString()
-            : Math.abs(st.amount).toFixed(2)
-    );
+    const initialAmtStr = getScheduledEditAmountStr(st);
     const initialCategory = st.category || '';
     const initialType = st.txnType || 'Expense';
     const initialMode = st.txnMode || '';
@@ -1757,11 +1760,7 @@ export function renderScheduledTransactions() {
         };
 
         if (isInlineEditing) {
-            const initialAmtVal = st.amountExpression || (
-                Math.abs(st.amount) % 1 === 0
-                    ? Math.abs(st.amount).toString()
-                    : Math.abs(st.amount).toFixed(2)
-            );
+            const initialAmtVal = getScheduledEditAmountStr(st);
 
             const curCat = st.category || '';
             const allCats = Array.from(new Set([curCat, ...(state.categories || [])])).filter(Boolean);
@@ -1838,6 +1837,7 @@ export function renderScheduledTransactions() {
                 <td data-label="Last Run">${st.last_run_date ? formatDate(st.last_run_date) : '—'}</td>
                 <td data-label="Actions" style="text-align: right;">
                     <div style="display: flex; gap: 8px; justify-content: flex-end; align-items: center; ${st.disabled ? 'text-decoration: none;' : ''}">
+                        ${st.frequency !== 'instant' ? `<button class="btn btn-sm btn-secondary hide-on-mobile btn-find-sched-txns" onclick="findTransactionsForSchedule(${idx})" style="background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border);" title="View created transactions">🔍</button>` : ''}
                         <button class="btn btn-sm btn-secondary btn-toggle-disable hide-on-mobile" data-idx="${idx}" style="background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border);" title="${st.disabled ? 'Enable' : 'Disable'}">${st.disabled ? '▶️' : '⏸️'}</button>
                         <button class="btn btn-sm btn-secondary hide-on-mobile btn-quick-edit" onclick="startScheduledInlineEdit(${idx})" style="background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border);" title="Quick Edit">⚡</button>
                         <button class="btn btn-sm btn-secondary hide-on-mobile" onclick="editScheduledTransaction(${idx})" style="background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border);" title="Edit">✏️</button>
@@ -1922,11 +1922,39 @@ export function renderScheduledTransactions() {
     });
 }
 
+export async function findTransactionsForSchedule(idx) {
+    const st = state.scheduledTransactions[idx];
+    if (!st) return;
+
+    state.filterScheduleId = st.id;
+    state.filterScheduleLabel = st.note || st.category || 'Scheduled Transaction';
+
+    // Switch to All Time so recurring transactions from earlier months/years are included
+    if (state.timeMode !== 'all') {
+        const allTab = document.querySelector('.time-tab[data-mode="all"]');
+        if (allTab) {
+            allTab.click();
+        } else {
+            state.timeMode = 'all';
+        }
+    }
+
+    const { switchView } = await import('./navigation.js');
+    const { syncScheduleFilterBanner, updateClearFiltersBtnState } = await import('./filters.js');
+    const { renderTransactions } = await import('./transactions.js');
+
+    switchView('transactions');
+    syncScheduleFilterBanner();
+    updateClearFiltersBtnState();
+    renderTransactions();
+}
+
 if (typeof window !== 'undefined') {
     window.startScheduledInlineEdit = startScheduledInlineEdit;
     window.saveScheduledInlineEdit = saveScheduledInlineEdit;
     window.cancelScheduledInlineEdit = cancelScheduledInlineEdit;
     window.renderScheduledTransactions = renderScheduledTransactions;
+    window.findTransactionsForSchedule = findTransactionsForSchedule;
 }
 
 export function buildDailyBalanceChart(ctx) {

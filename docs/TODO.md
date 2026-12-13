@@ -8,10 +8,10 @@ do not make changes to this file except mark/unmark todo items
 
 ### 2026.12.12
 
-- [ ] BUG: scheduled txn as refund is showing amount as +ve instead of -ve in edit or quick edit form. verify exucution as well, it became and expense on one of the execution
-- [ ] scheduled txn page: find all txns created by ac scheduled txn
-- [ ] txn page: filter by amount
-- [ ] show original sms/email content on suggestion somehow witout making UI cluttered
+- [x] BUG: scheduled txn as refund is showing amount as +ve instead of -ve in edit or quick edit form. verify exucution as well, it became and expense on one of the execution
+- [x] scheduled txn page: find all txns created by ac scheduled txn
+- [x] txn page: filter by amount
+- [x] show original sms/email content on suggestion somehow witout making UI cluttered
 
 ### 2026.11.13
 

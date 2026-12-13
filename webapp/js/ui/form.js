@@ -1602,26 +1602,42 @@ export function renderSmsSuggestions() {
 
         const div = document.createElement('div');
         div.className = 'sms-suggestion-card';
-        div.style.cssText = 'padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-body); cursor: pointer; display: flex; justify-content: space-between; align-items: center; transition: background 0.2s;';
+        div.style.cssText = 'padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-body); cursor: pointer; display: flex; flex-direction: column; gap: 8px; transition: background 0.2s;';
 
         const mappedMode = getTxnModeForMerchant(txn.merchant, txn.transactionMode, state.txnModes, txn.source);
         const suggestionTitle = txn.merchant || 'Unknown';
         const shortSuggestionTitle = suggestionTitle.length > 20
             ? `${suggestionTitle.slice(0, 19)}…`
             : suggestionTitle;
+        const rawBody = (txn.body || '').trim();
 
         div.innerHTML = `
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-                <div style="font-weight: 600; color: var(--text-main);" title="${escHtml(suggestionTitle)}">${escHtml(shortSuggestionTitle)}</div>
-                <div style="font-size: 0.85rem; color: var(--text-muted);">${txn.source} &bull; ${mappedMode}</div>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-                <div style="font-weight: 700; color: ${amountColor}; font-size: 1.1rem;">
-                    ${amountPrefix}₹${amountToStr(Math.abs(txn.amount))}
+            <div class="sms-suggestion-main">
+                <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0;">
+                    <div style="font-weight: 600; color: var(--text-main);" title="${escHtml(suggestionTitle)}">${escHtml(shortSuggestionTitle)}</div>
+                    <div style="font-size: 0.85rem; color: var(--text-muted);">${escHtml(txn.source)} &bull; ${escHtml(mappedMode)}</div>
                 </div>
-                <button type="button" class="btn-dismiss-suggestion" title="Dismiss suggestion" style="background: none; border: none; color: var(--text-muted); font-size: 1.2rem; cursor: pointer; padding: 2px 6px; border-radius: 4px; line-height: 1;">&times;</button>
+                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                    <div style="font-weight: 700; color: ${amountColor}; font-size: 1.1rem;">
+                        ${amountPrefix}₹${amountToStr(Math.abs(txn.amount))}
+                    </div>
+                    ${rawBody ? `<button type="button" class="btn-preview-suggestion" title="View original message" aria-expanded="false">📄</button>` : ''}
+                    <button type="button" class="btn-dismiss-suggestion" title="Dismiss suggestion" style="background: none; border: none; color: var(--text-muted); font-size: 1.2rem; cursor: pointer; padding: 2px 6px; border-radius: 4px; line-height: 1;">&times;</button>
+                </div>
             </div>
+            ${rawBody ? `<div class="suggestion-raw-body hidden">${escHtml(rawBody)}</div>` : ''}
         `;
+
+        const previewBtn = div.querySelector('.btn-preview-suggestion');
+        const rawBodyEl = div.querySelector('.suggestion-raw-body');
+        if (previewBtn && rawBodyEl) {
+            previewBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const isHidden = rawBodyEl.classList.toggle('hidden');
+                previewBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+            });
+            rawBodyEl.addEventListener('click', (e) => e.stopPropagation());
+        }
 
         const dismissBtn = div.querySelector('.btn-dismiss-suggestion');
         if (dismissBtn) {

@@ -1,4 +1,4 @@
-import { getFilteredExpenses } from "./filters.js";
+import { getFilteredExpenses, syncScheduleFilterBanner } from "./filters.js";
 import { getDaySeparatorHTML } from "./settings.js";
 import { formatDate, escHtml, amountClass, txnTypeBadgeHTML, txnModeBadgeHTML, mergeRefundTransactions, setupInfiniteScroll, buildFrequencyString, isRefundTxn, getDisplayTxnId, getDisplayTxnIdList, getRawSourceList, getDisplaySource, getDisplaySourceList, getScheduleIdFromTxnId, isScheduleGeneratedTxn, TXN_SOURCE_SCHEDULE, renderAmountHTML, renderRefundCollapsibleSubrow, isSameDaySameAmountSingleRefund, toast } from "../utils/helpers.js";
 import { $ } from "../core/init.js";
@@ -260,6 +260,7 @@ export function renderTransactions() {
 
     const tbody = $('#all-tbody');
     if (!tbody) return;
+    syncScheduleFilterBanner();
     let lastDateAll = null;
     let htmlContent = itemsToRender.map(g => {
         const e = g.main;
@@ -867,16 +868,28 @@ window.openScheduledMobileMenu = function (idx) {
         document.documentElement.classList.remove('modal-open');
     };
 
-    if (btnLink) btnLink.style.display = 'none';
     cleanRefund.style.display = 'none';
     cleanDeleteRefund.style.display = 'none';
     cleanToggle.style.display = 'flex';
-    
+
     if (st.frequency === 'instant') {
+        if (btnLink) btnLink.style.display = 'none';
         cleanToggle.innerHTML = st.disabled ? '<span>▶️</span> Enable Quick Add' : '<span>⏸️</span> Disable Quick Add';
         cleanEdit.innerHTML = '<span>✏️</span> Edit Quick Add';
         cleanDelete.innerHTML = '<span>🗑️</span> Delete Quick Add';
     } else {
+        if (btnLink) {
+            const cleanLink = btnLink.cloneNode(true);
+            btnLink.replaceWith(cleanLink);
+            cleanLink.style.display = 'flex';
+            cleanLink.innerHTML = '<span>🔍</span> View Created Transactions';
+            cleanLink.onclick = () => {
+                closeModal();
+                if (typeof window.findTransactionsForSchedule === 'function') {
+                    window.findTransactionsForSchedule(idx);
+                }
+            };
+        }
         cleanToggle.innerHTML = st.disabled ? '<span>▶️</span> Enable Schedule' : '<span>⏸️</span> Disable Schedule';
         cleanEdit.innerHTML = '<span>✏️</span> Edit Schedule';
         cleanDelete.innerHTML = '<span>🗑️</span> Delete Schedule';

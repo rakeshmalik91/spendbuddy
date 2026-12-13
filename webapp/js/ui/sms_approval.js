@@ -762,6 +762,12 @@ export function showSmsApprovalModal(txns) {
                                 ${catOptions}
                             </select>
                         </div>
+                        ${(txn.body && txn.body.trim()) ? `
+                        <details class="suggestion-raw-details">
+                            <summary>📄 Original message</summary>
+                            <div class="suggestion-raw-body">${escHtml(txn.body.trim())}</div>
+                        </details>
+                        ` : ''}
                     </div>
                 </div>
             `;

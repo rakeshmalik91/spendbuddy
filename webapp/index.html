@@ -182,8 +182,8 @@
     <link rel="stylesheet" href="css/components/buttons.css?v=11">
     <link rel="stylesheet" href="css/components/cards.css?v=11">
     <link rel="stylesheet" href="css/components/tables.css?v=61">
-    <link rel="stylesheet" href="css/components/forms.css?v=16">
-    <link rel="stylesheet" href="css/components/filters.css?v=10">
+    <link rel="stylesheet" href="css/components/forms.css?v=17">
+    <link rel="stylesheet" href="css/components/filters.css?v=11">
     <link rel="stylesheet" href="css/components/modals.css?v=14">
     <link rel="stylesheet" href="css/views/settings.css?v=7">
     <link rel="stylesheet" href="css/layout/responsive.css?v=51">
@@ -595,6 +595,14 @@
                                 <option value="">All</option>
                             </select>
                         </div>
+                        <div class="filter-group filter-group-amount">
+                            <label for="filter-amount-min">Amount</label>
+                            <div class="filter-amount-range">
+                                <input type="number" id="filter-amount-min" placeholder="Min" min="0" step="any" inputmode="decimal">
+                                <span class="filter-amount-sep">–</span>
+                                <input type="number" id="filter-amount-max" placeholder="Max" min="0" step="any" inputmode="decimal">
+                            </div>
+                        </div>
                         <div class="filter-search-action">
                             <div class="filter-group filter-group-search">
                                 <label for="filter-search">Search Notes</label>
@@ -607,6 +615,12 @@
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <!-- Active Schedule Filter Banner -->
+                <div id="schedule-filter-banner" class="schedule-filter-banner hidden">
+                    <span class="schedule-filter-text">📅 Showing transactions from schedule: <strong id="schedule-filter-label"></strong></span>
+                    <button type="button" class="btn btn-sm btn-ghost" id="btn-clear-schedule-filter" onclick="window.clearAllFilters();">✕ Show All</button>
                 </div>
 
                 <!-- Batch Action Bar (Desktop only, appears when >=1 transaction selected) -->
@@ -2662,7 +2676,7 @@
             }, { passive: true });
         })();
     </script>
-    <script type="module" src="app.js?v=431"></script>
+    <script type="module" src="app.js?v=432"></script>
 
     <script>
         // Keep the mobile footer outside view containers so iOS Safari can
