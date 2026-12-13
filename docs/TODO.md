@@ -6,6 +6,13 @@ run full test & update docs for new changes
 do not make changes to this file except mark/unmark todo items
 ---------------------
 
+### 2026.12.12
+
+- [ ] BUG: scheduled txn as refund is showing amount as +ve instead of -ve in edit or quick edit form. verify exucution as well, it became and expense on one of the execution
+- [ ] scheduled txn page: find all txns created by ac scheduled txn
+- [ ] txn page: filter by amount
+- [ ] show original sms/email content on suggestion somehow witout making UI cluttered
+
 ### 2026.11.13
 
 - [ ] selecting category/txnmode badges on add txn page on mobile scrolling the screen to top
