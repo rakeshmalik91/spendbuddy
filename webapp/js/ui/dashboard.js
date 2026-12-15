@@ -408,9 +408,6 @@ export function renderRecentTransactions() {
                         <button class="action-dropdown-item" onclick="editEntry(${realIdx}); closeAllActionDropdowns();">
                             <span class="action-icon">✏️</span> Edit
                         </button>
-                        <button class="action-dropdown-item" onclick="startInlineEdit(${realIdx}); closeAllActionDropdowns();">
-                            <span class="action-icon">⚡</span> Quick Edit
-                        </button>
                         <button class="action-dropdown-item delete" onclick="openDeleteModal(${realIdx}); closeAllActionDropdowns();">
                             <span class="action-icon">🗑️</span> Delete
                         </button>
