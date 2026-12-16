@@ -7,7 +7,7 @@ import { state } from "../core/state.js";
 export { parseLocalDate, getLocalDateString, formatMonth, formatDate, escHtml } from "./date_helpers.js";
 export { getTxnIdList, SYSTEM_TXN_ID_PREFIXES, SYSTEM_TXN_SOURCES, TXN_SOURCE_SCHEDULE, TXN_SOURCE_QUICK_ADD, TXN_SOURCE_SMS_PREFIX, TXN_SOURCE_EMAIL_PREFIX, isSystemTxnId, getRealTxnIdList, getDisplayTxnId, getDisplayTxnIdList, getRawSourceList, getDisplaySource, getDisplaySourceList, hasMatchingTxnId, isRefundTxn, isTxnIdInOtherTxn, getScheduleIdFromTxnId, isScheduleGeneratedTxn, getSourceProvider, getSourceProvidersList, txnTypeBadgeHTML } from "./txn_id_helpers.js";
 export { getDistance, getLastLocation, getCurrentLocationTag, resetLocationPermissionDenied, getCountryFromCoords, getFallbackCountry } from "./location_helpers.js";
-export { getCategoryForMerchant, getTxnTypeForMerchant, stripEmojiPrefix, mapTxnMode, getTxnModeForMerchant, findMatchingKeywordRule, normalizeTxnType, resolveCategoryName, resolveTxnModeName, txnModeBadgeHTML } from "./category_helpers.js";
+export { getCategoryForMerchant, getTxnTypeForMerchant, stripEmojiPrefix, mapTxnMode, getTxnModeForMerchant, findMatchingKeywordRule, normalizeTxnType, resolveCategoryName, resolveTxnModeName, txnModeBadgeHTML, resolveSuggestionTxnType } from "./category_helpers.js";
 export { calculateNextRunDate, buildFrequencyString } from "./scheduling_helpers.js";
 export { mergeRefundTransactions, renderRefundCollapsibleSubrow, isSameDaySameAmountSingleRefund } from "./refund_helpers.js";
 export {
@@ -173,8 +173,11 @@ export async function editScheduledTransaction(idx) {
     const extraOptions = $('#form-extra-options');
     if (extraOptions) extraOptions.open = true; // Keep scheduling controls visible while editing a schedule.
 
-    // Show expression if it exists, otherwise show the calculated amount
-    $('#input-amount').value = st.amountExpression || amountToStr(Math.abs(st.amount));
+    // Show expression if it exists, otherwise show the signed amount (-ve for Refund/Income)
+    const displayAmount = (st.txnType === 'Refund' || st.txnType === 'Income' || st.amount < 0)
+        ? -Math.abs(st.amount)
+        : Math.abs(st.amount);
+    $('#input-amount').value = st.amountExpression || amountToStr(displayAmount);
     $('#input-currency').value = st.currency || 'INR';
     const scheduleDate = st.start_date || st.next_run_date;
     if (scheduleDate) {
@@ -183,6 +186,8 @@ export async function editScheduledTransaction(idx) {
         if ($('#cal-days-container')) renderCalendar();
     }
     $('#input-category').value = st.category || '';
+    const initialTxnType = st.txnType || (st.amount < 0 ? 'Refund' : 'Expense');
+    if ($('#input-transaction-type')) $('#input-transaction-type').value = initialTxnType;
     $('#input-txn-type').value = st.txnMode || '';
     $('#input-note').value = st.note || '';
     if ($('#input-location')) $('#input-location').value = st.location || '';
@@ -228,6 +233,7 @@ export async function editScheduledTransaction(idx) {
     }
 
     syncChips('#category-chips', st.category);
+    syncChips('#txntype-chips', initialTxnType);
     syncChips('#txnmode-chips', st.txnMode);
 
     $('#form-title').textContent = 'Edit Scheduled Transaction';

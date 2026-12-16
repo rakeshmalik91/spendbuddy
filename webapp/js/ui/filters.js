@@ -1,8 +1,20 @@
 import { renderTransactions } from "./transactions.js";
 import { $$, $ } from "../core/init.js";
-import { escHtml } from "../utils/helpers.js";
+import { escHtml, getScheduleIdFromTxnId } from "../utils/helpers.js";
 import { getGlobalFilteredExpenses } from "./time_filter.js";
 import { state } from "../core/state.js";
+
+export function syncScheduleFilterBanner() {
+    const banner = $('#schedule-filter-banner');
+    const labelEl = $('#schedule-filter-label');
+    if (!banner) return;
+    if (state.filterScheduleId) {
+        if (labelEl) labelEl.textContent = state.filterScheduleLabel || state.filterScheduleId;
+        banner.classList.remove('hidden');
+    } else {
+        banner.classList.add('hidden');
+    }
+}
 
 export function hasActiveFilters() {
     const filterIds = ['filter-category', 'filter-type', 'filter-transaction-type', 'filter-location', 'filter-tag'];
@@ -12,7 +24,10 @@ export function hasActiveFilters() {
     });
     const searchEl = $('#filter-search');
     const hasSearch = searchEl && searchEl.value.trim() !== '';
-    return hasDropdown || Boolean(hasSearch);
+    const minAmtEl = $('#filter-amount-min');
+    const maxAmtEl = $('#filter-amount-max');
+    const hasAmount = (minAmtEl && minAmtEl.value.trim() !== '') || (maxAmtEl && maxAmtEl.value.trim() !== '');
+    return hasDropdown || Boolean(hasSearch) || Boolean(hasAmount) || Boolean(state.filterScheduleId);
 }
 
 export function updateClearFiltersBtnState() {
@@ -28,6 +43,13 @@ export function clearAllFilters() {
     });
     const searchEl = $('#filter-search');
     if (searchEl) searchEl.value = '';
+    const minAmtEl = $('#filter-amount-min');
+    if (minAmtEl) minAmtEl.value = '';
+    const maxAmtEl = $('#filter-amount-max');
+    if (maxAmtEl) maxAmtEl.value = '';
+    state.filterScheduleId = null;
+    state.filterScheduleLabel = '';
+    syncScheduleFilterBanner();
 
     state.sortCol = 'date';
     state.sortAsc = false;
@@ -50,13 +72,15 @@ export function setupFilters() {
             });
         }
     });
-    const searchEl = $('#filter-search');
-    if (searchEl) {
-        searchEl.addEventListener('input', () => {
-            updateClearFiltersBtnState();
-            renderTransactions();
-        });
-    }
+    ['filter-search', 'filter-amount-min', 'filter-amount-max'].forEach(id => {
+        const el = $(`#${id}`);
+        if (el) {
+            el.addEventListener('input', () => {
+                updateClearFiltersBtnState();
+                renderTransactions();
+            });
+        }
+    });
 
     const clearBtn = $('#btn-clear-filters');
     if (clearBtn) {
@@ -190,12 +214,21 @@ export function getFilteredExpenses() {
     const location = $('#filter-location')?.value || '';
     const tag = $('#filter-tag')?.value || '';
     const search = $('#filter-search')?.value?.toLowerCase() || '';
+    const minAmtRaw = $('#filter-amount-min')?.value?.trim() || '';
+    const maxAmtRaw = $('#filter-amount-max')?.value?.trim() || '';
+    const minAmt = minAmtRaw !== '' ? parseFloat(minAmtRaw) : NaN;
+    const maxAmt = maxAmtRaw !== '' ? parseFloat(maxAmtRaw) : NaN;
+    const scheduleId = state.filterScheduleId || '';
 
     return currentExpenses.filter(e => {
+        if (scheduleId && getScheduleIdFromTxnId(e.txnId) !== scheduleId) return false;
         if (category && e.category !== category) return false;
         if (txnMode && e.txnMode !== txnMode) return false;
         if (location && e.location !== location) return false;
         if (tag && (!e.tag || e.tag !== tag)) return false;
+
+        if (!isNaN(minAmt) && Math.abs(e.amount) < minAmt) return false;
+        if (!isNaN(maxAmt) && Math.abs(e.amount) > maxAmt) return false;
         
         // Match the transaction type if filter is active
         if (txnType) {
