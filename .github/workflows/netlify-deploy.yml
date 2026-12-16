@@ -1,11 +1,14 @@
-name: Deploy to Netlify
+name: Deploy to Netlify (manual)
+
+# Netlify deploys are manual only: run this workflow from the Actions tab
+# (or `gh workflow run netlify-deploy.yml`) and pick the environment.
+#   - production: deploys AND publishes live in one step (main branch only)
+#   - preview:    creates a draft deploy (promote it from the Netlify UI)
+# Netlify's own git-triggered builds stay disabled via the [build] ignore
+# rule in netlify.toml, so pushes never deploy here automatically.
+# Firebase Hosting deploys remain automatic (firebase-deploy.yml).
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'webapp/**'
   workflow_dispatch:
     inputs:
       environment:
@@ -19,17 +22,31 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: netlify-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
+    name: Deploy to Netlify (${{ inputs.environment }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Validate production deploys run from main
+        if: inputs.environment == 'production'
+        run: |
+          if [ "$GITHUB_REF_NAME" != "main" ]; then
+            echo "::error::Production deploys must be dispatched from the main branch (current: $GITHUB_REF_NAME). Re-run from main, or choose preview."
+            exit 1
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: webapp/package-lock.json
 
@@ -37,17 +54,35 @@ jobs:
         run: npm ci
         working-directory: webapp
 
-      - name: Deploy to Netlify
-        uses: nwtgck/actions-netlify@v3.0
-        with:
-          publish-dir: './webapp'
-          production-branch: main
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          deploy-message: "Deploy from GitHub Actions - ${{ github.event.inputs.environment || 'auto' }}"
-          enable-pull-request-comment: false
-          enable-commit-comment: true
-          overwrites-pull-request-comment: true
+      - name: Run webapp tests
+        run: npm test -- --ci
+        working-directory: webapp
+
+      - name: Prepare publish directory
+        run: rm -rf webapp/tests webapp/node_modules
+
+      - name: Deploy preview to Netlify (draft)
+        if: inputs.environment == 'preview'
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-        timeout-minutes: 10
+        run: |
+          npx -y netlify-cli deploy \
+            --dir=webapp \
+            --site="$NETLIFY_SITE_ID" \
+            --auth="$NETLIFY_AUTH_TOKEN" \
+            --no-build \
+            --message="Manual preview deploy from GitHub Actions (${{ github.sha }})"
+
+      - name: Deploy and publish to Netlify production
+        if: inputs.environment == 'production'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          npx -y netlify-cli deploy --prod \
+            --dir=webapp \
+            --site="$NETLIFY_SITE_ID" \
+            --auth="$NETLIFY_AUTH_TOKEN" \
+            --no-build \
+            --message="Manual production deploy from GitHub Actions (${{ github.sha }})"
