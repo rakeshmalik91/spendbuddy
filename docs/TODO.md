@@ -6,6 +6,12 @@ run full test & update docs for new changes
 do not make changes to this file except mark/unmark todo items
 ---------------------
 
+### 2026.12.22
+
+- [ ] app load became too slow. revert recent changes made to fetch full website instead of cache at startup. app should completely load from cache at startup. have an update button in settings menu to trigger a full refresh skipping the cache, to be used when site is redeployed but changes dont take effect.
+- [ ] BUG: on linking txn to a refund, there is no loader, website just waits in place.
+- [ ] BUG: txn of INR588 of 23/Oct got refunded on 19/Dec as INR500, but the refund is getting linked to another unrelated INR500 txn on 19/Dec, as it is on same day
+
 ### 2026.12.12
 
 - [x] BUG: scheduled txn as refund is showing amount as +ve instead of -ve in edit or quick edit form. verify exucution as well, it became and expense on one of the execution
