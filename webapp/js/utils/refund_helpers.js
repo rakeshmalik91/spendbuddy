@@ -214,9 +214,10 @@ export function renderRefundCollapsibleSubrow(prefix, realIdx, refunds = [], tot
             <div class="row-actions action-dropdown-wrap" style="margin-left: 8px;">
                 <button class="row-btn action-dropdown-btn" onclick="toggleActionDropdown(event, '${subDropdownKey}')" title="Actions">⋮</button>
                 <div class="action-dropdown-menu" id="action-dropdown-${subDropdownKey}">
+                    ${prefix !== 'dash-row' ? `
                     <button class="action-dropdown-item action-quick-edit show-on-ipad" onclick="startInlineEdit(${itemRealIdx}); closeAllActionDropdowns();">
                         <span class="action-icon">⚡</span> Quick Edit
-                    </button>
+                    </button>` : ''}
                     <button class="action-dropdown-item" onclick="openRefundLinkingModal(${itemRealIdx}); closeAllActionDropdowns();">
                         <span class="action-icon">🔗</span> ${isItemRefund ? 'Link Original Expense' : 'Link Refunds'}
                     </button>
@@ -264,7 +265,7 @@ export function renderRefundCollapsibleSubrow(prefix, realIdx, refunds = [], tot
         }
 
         return `
-        <div class="refund-item-card ${isItemInlineEdit ? 'quick-editing' : ''}" data-real-idx="${itemRealIdx}" ondblclick="if (window.innerWidth > 860 && !event.target.closest('input, select, button, a, .action-dropdown-wrap')) startInlineEdit(${itemRealIdx});">
+        <div class="refund-item-card ${isItemInlineEdit ? 'quick-editing' : ''}" data-real-idx="${itemRealIdx}"${prefix !== 'dash-row' ? ` ondblclick="if (window.innerWidth > 860 && !event.target.closest('input, select, button, a, .action-dropdown-wrap')) startInlineEdit(${itemRealIdx});"` : ''}>
             <div class="refund-item-left">
                 ${itemLeftHtml}
             </div>
