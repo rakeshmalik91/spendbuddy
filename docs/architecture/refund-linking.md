@@ -64,7 +64,7 @@ flowchart TD
 1. **Step 1 (Expenses)**: Collects all non-refund expenses into primary groups.
 2. **Step 2 (ID Matching)**: Scans all refund transactions sharing a `txnId` with `group.main`. Sums `totalRefunded` and calculates:
    $$\text{netAmount} = \max(0, \text{originalAmount} - \text{totalRefunded})$$
-3. **Step 3 (Heuristic Fallback)**: Unlinked refunds are auto-matched to expenses with exact opposite amounts ($|\text{expense}| = |\text{refund}|$) within a 7-day window ($0 \le \text{diffDays} \le 7$).
+3. **Step 3 (Heuristic Fallback)**: Only refunds that have **no** explicit `txnId` link to any expense in `allTransactions` are auto-matched to expenses with exact opposite amounts ($|\text{expense}| = |\text{refund}|$) within a 7-day window ($0 \le \text{diffDays} \le 7$). Explicitly linked refunds whose original expense is outside the active filtered view remain standalone with `linkedExpenses` populated.
 
 ### 2.1 Settings Flag: `mergeRefunds` (`#toggle-merge-refunds`)
 - **Settings Toggle**: Controlled via `Settings -> Visibility Preferences -> Refund Merging -> Merge Refunds with Expenses` (`#toggle-merge-refunds`).
