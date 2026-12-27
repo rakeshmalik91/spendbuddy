@@ -271,28 +271,15 @@ export function handleSwipeEnd(e) {
                 window.Android.onWebAppReady();
             }
             
-            import("../services/storage.js").then(({ syncCloudDataInBackground }) => {
-                syncCloudDataInBackground().finally(() => {
-                    const elapsed = Date.now() - startTime;
-                    const delay = Math.max(0, 800 - elapsed);
-                    
-                    setTimeout(() => {
-                        if (mainContent) {
-                            mainContent.style.transform = '';
-                        }
-                        if (spinnerContainer) {
-                            spinnerContainer.style.transform = '';
-                            spinnerContainer.style.transition = 'none';
-                        }
-                        if (spinner) {
-                            spinner.classList.remove('ptr-spinning');
-                            spinner.style.opacity = '0';
-                            spinner.style.transform = '';
-                        }
-                        if (window.renderAll) window.renderAll();
-                    }, delay);
-                });
-            });
+            // Pull-to-refresh updates the site HTML/JS/CSS by clearing cache and reloading.
+            // Fresh cloud data then syncs automatically in the background after boot.
+            if (typeof window.forceAppUpdate === 'function') {
+                window.forceAppUpdate();
+            } else if (window.Android && typeof window.Android.forceFullRefresh === 'function') {
+                window.Android.forceFullRefresh();
+            } else {
+                window.location.reload();
+            }
         } else {
             if (mainContent) {
                 mainContent.style.transition = 'transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)';

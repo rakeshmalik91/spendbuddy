@@ -48,72 +48,24 @@ export async function getCsvContent(filename, forceNetwork = false) {
         return res.ok ? await res.text() : '';
     }
 
-    // On Android, try reading from local cache first (unless forcing network)
+    // Try reading from local cache first (unless forcing network) for instant offline-first startup.
+    // Cloud freshness and ETag hashes are refreshed asynchronously by syncCloudDataInBackground().
     if (!forceNetwork) {
-        if (window.Android && window.Android.readLocalCsv) {
-            try {
-                const cached = window.Android.readLocalCsv(filename);
-                if (cached && cached.trim().length > 0) {
-                    const cachedHash = localStorage.getItem(`expman_hash_${filename}`);
-                    // A cached hash can itself be stale (another device may have written
-                    // since this cache was populated). Ask Firebase for current metadata
-                    // before trusting cached transaction data as the base for a later write.
-                    const cloudContent = await getCsvContentFromCloud(filename, cachedHash || null);
-                    if (cloudContent === "NOT_MODIFIED") {
-                        state.fileHashes[filePath] = cachedHash;
-                    } else if (cloudContent) {
-                        const cloudHash = state.fileHashes[filePath] || '';
-                        saveToLocalCache(filename, cloudContent, cloudHash);
-                        return cloudContent;
-                    } else if (!cachedHash) {
-                        throw new Error(`Cannot verify cached ${filename} against cloud`);
-                    } else {
-                        // Cloud metadata/download unavailable: don't silently trust stale cache.
-                        throw new Error(`Cannot refresh cached ${filename} from cloud`);
-                    }
-                    let content = cached;
-                    if (content.startsWith("ENC:")) {
-                        if (!state.encryptionKey) throw new Error("Encryption key required");
-                        content = await decryptData(state.encryptionKey, content);
-                    }
-                    return content;
-                }
-            } catch (e) {
-                if (e.message === "Encryption key required") throw e;
-                console.warn(`Android local cache miss for ${filename}`, e);
+        const cached = (window.Android && window.Android.readLocalCsv)
+            ? (() => { try { return window.Android.readLocalCsv(filename); } catch (_) { return null; } })()
+            : (() => { try { return localStorage.getItem(`expman_cache_${filename}`); } catch (_) { return null; } })();
+
+        if (cached && cached.trim().length > 0) {
+            const cachedHash = localStorage.getItem(`expman_hash_${filename}`);
+            if (cachedHash) {
+                state.fileHashes[filePath] = cachedHash;
             }
-        } else {
-            // Web fallback cache
-            try {
-                const cached = localStorage.getItem(`expman_cache_${filename}`);
-                if (cached && cached.trim().length > 0) {
-                    const cachedHash = localStorage.getItem(`expman_hash_${filename}`);
-                    // A cached hash can itself be stale (another device may have written
-                    // since this cache was populated). Ask Firebase for current metadata
-                    // before trusting cached transaction data as the base for a later write.
-                    const cloudContent = await getCsvContentFromCloud(filename, cachedHash || null);
-                    if (cloudContent === "NOT_MODIFIED") {
-                        state.fileHashes[filePath] = cachedHash;
-                    } else if (cloudContent) {
-                        const cloudHash = state.fileHashes[filePath] || '';
-                        saveToLocalCache(filename, cloudContent, cloudHash);
-                        return cloudContent;
-                    } else if (!cachedHash) {
-                        throw new Error(`Cannot verify cached ${filename} against cloud`);
-                    } else {
-                        // Cloud metadata/download unavailable: don't silently trust stale cache.
-                        throw new Error(`Cannot refresh cached ${filename} from cloud`);
-                    }
-                    let content = cached;
-                    if (content.startsWith("ENC:")) {
-                        if (!state.encryptionKey) throw new Error("Encryption key required");
-                        content = await decryptData(state.encryptionKey, content);
-                    }
-                    return content;
-                }
-            } catch (e) {
-                if (e.message === "Encryption key required") throw e;
+            let content = cached;
+            if (content.startsWith("ENC:")) {
+                if (!state.encryptionKey) throw new Error("Encryption key required");
+                content = await decryptData(state.encryptionKey, content);
             }
+            return content;
         }
     }
 
@@ -266,10 +218,25 @@ export async function saveBalanceCSV() {
 
 // Queue uploads per file path to prevent concurrent write collisions and ETag race conditions
 const fileUploadQueues = new Map();
+// Active background data-refresh promise; uploads wait for it before ETag verification
+// so writes triggered during startup/refresh don't hit stale-hash conflicts.
+let activeDataRefreshPromise = null;
+let activeDataRefreshCount = 0;
+let resolveActiveDataRefresh = null;
 
 export async function uploadFile(fileRef, content) {
     const filePath = fileRef.fullPath;
     const filename = fileRef.name;
+
+    // Wait for any in-flight background data refresh to finish updating ETags first
+    while (activeDataRefreshPromise) {
+        try {
+            await activeDataRefreshPromise;
+        } catch (_) {
+            // Proceed even if background refresh errored; ETag check below guards the write
+            break;
+        }
+    }
 
     // Chain this upload behind any in-flight upload for the same file path
     const prevUpload = fileUploadQueues.get(filePath) || Promise.resolve();
@@ -855,6 +822,26 @@ export async function syncCloudDataInBackground(specificFiles = null) {
     }
     activeSyncCount++;
     state.cloudSyncInProgress = true;
+    // Mark data-refresh phase active so concurrent uploads queue behind fresh ETags
+    if (activeDataRefreshCount === 0) {
+        activeDataRefreshPromise = new Promise((resolve) => {
+            resolveActiveDataRefresh = resolve;
+        });
+    }
+    activeDataRefreshCount++;
+    let dataRefreshReleased = false;
+    const releaseDataRefresh = () => {
+        if (dataRefreshReleased) return;
+        dataRefreshReleased = true;
+        activeDataRefreshCount = Math.max(0, activeDataRefreshCount - 1);
+        if (activeDataRefreshCount === 0) {
+            const done = resolveActiveDataRefresh;
+            resolveActiveDataRefresh = null;
+            activeDataRefreshPromise = null;
+            if (done) done();
+        }
+    };
+
     console.log('[CloudSync] Starting background sync...', specificFiles ? specificFiles : 'General');
     const syncInd = document.getElementById('sync-indicator');
     if (syncInd) syncInd.classList.remove('hidden');
@@ -974,6 +961,10 @@ export async function syncCloudDataInBackground(specificFiles = null) {
             console.log('[CloudSync] Background sync complete, no changes.');
         }
 
+        // Release queued uploads now that cloud data and ETags are up-to-date
+        // (and before processScheduledTransactions so its uploads never deadlock).
+        releaseDataRefresh();
+
         // Check and process scheduled transactions against the latest cloud data
         const processedSchedules = await processScheduledTransactions();
         if (processedSchedules) {
@@ -982,6 +973,7 @@ export async function syncCloudDataInBackground(specificFiles = null) {
     } catch (e) {
         console.error('[CloudSync] Background sync failed:', e);
     } finally {
+        releaseDataRefresh();
         activeSyncCount = Math.max(0, activeSyncCount - 1);
         if (activeSyncCount === 0) {
             state.cloudSyncInProgress = false;

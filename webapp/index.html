@@ -1295,11 +1295,11 @@
                 </div>
 
                 <!-- Section 3: About -->
-                <div>
+                <div style="margin-bottom: 28px;">
                     <h2 class="settings-section-heading" style="font-size: 1.15rem; font-weight: 700; color: var(--text-secondary); margin: 0 0 14px 4px; display: flex; align-items: center; gap: 8px;">
                         <span>ℹ️</span> About
                     </h2>
-                    <div class="settings-grid" style="margin-bottom: 24px;">
+                    <div class="settings-grid">
                         <div class="card settings-nav-card"
                             onclick="window.switchView('about')">
                             <div style="display: flex; align-items: center; gap: 16px;">
@@ -1307,6 +1307,26 @@
                                 <div>
                                     <div style="font-weight: 600; font-size: 1.1rem; color: var(--text-main);">About</div>
                                     <div style="font-size: 0.85rem; color: var(--text-dim); margin-top: 4px;">App info, copyright and credits</div>
+                                </div>
+                            </div>
+                            <span class="settings-nav-arrow">❯</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 4: App Update -->
+                <div>
+                    <h2 class="settings-section-heading" style="font-size: 1.15rem; font-weight: 700; color: var(--text-secondary); margin: 0 0 14px 4px; display: flex; align-items: center; gap: 8px;">
+                        <span>🔄</span> App Update
+                    </h2>
+                    <div class="settings-grid" style="margin-bottom: 24px;">
+                        <div class="card settings-nav-card" id="btn-force-app-update"
+                            onclick="window.forceAppUpdate && window.forceAppUpdate()">
+                            <div style="display: flex; align-items: center; gap: 16px;">
+                                <span style="font-size: 1.8rem;">🔄</span>
+                                <div>
+                                    <div style="font-weight: 600; font-size: 1.1rem; color: var(--text-main);">Update App</div>
+                                    <div style="font-size: 0.85rem; color: var(--text-dim); margin-top: 4px;">Full refresh skipping cache for latest updates</div>
                                 </div>
                             </div>
                             <span class="settings-nav-arrow">❯</span>
@@ -2676,7 +2696,7 @@
             }, { passive: true });
         })();
     </script>
-    <script type="module" src="app.js?v=433"></script>
+    <script type="module" src="app.js?v=435"></script>
 
     <script>
         // Keep the mobile footer outside view containers so iOS Safari can

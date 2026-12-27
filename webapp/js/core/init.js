@@ -187,17 +187,15 @@ export const initApp = async () => {
     // before Android finishes its background scan and calls receiveSmsTransactions.
     initSmsFromCache();
 
-    try {
-        const { loadGmailCredentialsFromCloud } = await import('../services/gmail.js');
-        await loadGmailCredentialsFromCloud();
-    } catch (e) {
-        console.error("Failed to load Gmail credentials from cloud on boot:", e);
-    }
-
     hideLoader();
     if (window.Android && window.Android.onWebAppReady) {
         window.Android.onWebAppReady();
     }
+
+    // Load Gmail credentials non-blocking in the background after initial cache render
+    import('../services/gmail.js').then(m => m.loadGmailCredentialsFromCloud()).catch(e => {
+        console.error("Failed to load Gmail credentials from cloud on boot:", e);
+    });
 
     // Sync fresh data from cloud in the background
     // (initial load used local cache for instant startup)

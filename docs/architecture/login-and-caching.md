@@ -102,12 +102,13 @@ Once the UI is fully rendered and interactive, network requests begin strictly i
 
 ---
 
-## 6. Manual Sync (Pull-to-Refresh)
+## 6. Manual Refresh (Pull-to-Refresh & Settings → App Update)
 
-On mobile devices, users can manually trigger a cache invalidation check via a native-feeling "Pull-to-Refresh" gesture on the dashboard:
-- This bypasses the 5-minute polling interval and immediately invokes `syncCloudDataInBackground()`.
-- The UI handles the touch gesture physics natively via `helpers.js` and provides visual feedback via a spinner that dynamically tracks the scroll gap.
-- Once the background sync completes (resolving new eTags/timestamps), the UI updates seamlessly.
+Users can manually fetch the latest site assets (`html`/`js`/`css`) in two ways:
+- **Pull-to-Refresh gesture** ([swipe_navigation.js](../../webapp/js/utils/swipe_navigation.js)): Invokes `window.forceAppUpdate()` (or `window.Android.forceFullRefresh()` on Android) to clear the site cache and reload fresh assets from the server. After reload, fresh cloud data syncs automatically in the background.
+- **Standalone `Settings → App Update` section** (`#btn-force-app-update`): Invokes the same `window.forceAppUpdate()` flow.
+
+Data freshness itself is always maintained asynchronously in the background via `syncCloudDataInBackground()`, and any add/update/delete writes made while a background refresh is active are automatically queued behind `activeDataRefreshPromise` in [storage.js](../../webapp/js/services/storage.js) before ETag verification to avoid stale-hash conflicts.
 
 ---
 
@@ -135,15 +136,15 @@ flowchart TD
 ```
 
 ### 7.1 Key Asset Caching Principles:
-1. **Entry Point Revalidation (`index.html`)**:
-   - `index.html` is the root shell containing script tags like `<script type="module" src="app.js?v=XXX">`.
-   - On startup, `MainActivity` calls `SiteCache.checkAndUpdateMainHtml()` before loading the WebView. It sends conditional headers (`If-None-Match` and `If-Modified-Since`).
-   - If no update was deployed, the server responds with `304 Not Modified` in ~40ms, loading instantly from disk.
-   - If a new build was deployed (`200 OK`), `SiteCache` detects the content change, flushes stale `.js`/`.css` modules from `site_cache/`, updates `index.html` on disk, and signals `MainActivity` to purge Chromium's internal cache (`webView.clearCache(true)`) and reload fresh assets.
-   - Cache busters on assets (e.g. `app.js?v=428`) are encoded into cache keys (e.g. `app_v_428.js`) to guarantee version isolation.
-2. **Offline Fallback**:
-   - If the device is offline, `SiteCache` catches network exceptions and immediately serves the cached `index.html` and assets from disk.
-   - `WebSettings.LOAD_NO_CACHE` is used so Chromium delegates all asset requests directly to `shouldInterceptRequest`, preventing Chromium from silently serving stale cached JS/CSS behind `SiteCache`'s back while preserving full offline functionality.
+1. **Cache-First Instant Startup (`SiteCache.getOrFetch`)**:
+   - On startup, `MainActivity` loads `AppConfig.WEB_URL` immediately using `WebSettings.LOAD_DEFAULT` with **zero blocking network revalidation** on `index.html`.
+   - `SiteCache.getOrFetch()` returns any cached file (including `index.html`, JS, and CSS) directly from `site_cache/` disk storage, giving instant offline-first startup.
+   - Cache busters on assets (e.g. `app.js?v=434`) are encoded into cache keys (e.g. `app_v_434.js`) to guarantee version isolation.
+2. **Manual Full Refresh ("Update App" in Settings & Pull-to-Refresh)**:
+   - Located in the standalone `Settings → App Update` section (`#btn-force-app-update`), calling `window.forceAppUpdate()`.
+   - Also triggered by pull-to-refresh on mobile/touch devices.
+   - On Android, it invokes `window.Android.forceFullRefresh()` ([WebAppInterface.java](../../spendbuddy-android-app/app/src/main/java/com/rakeshmalik/expenseiq/webview/WebAppInterface.java) → [MainActivity.java](../../spendbuddy-android-app/app/src/main/java/com/rakeshmalik/expenseiq/MainActivity.java)), which clears `SiteCache`, clears Chromium's internal cache (`webView.clearCache(true)`), and reloads the site directly from the server with `WebSettings.LOAD_NO_CACHE`. Subsequent startups return to cache-first mode.
+   - On web browsers, it clears Cache Storage, unregisters any service workers, and reloads with a `_refresh` cache-busting parameter.
 3. **`WIPE_CACHE_ON_STARTUP` Flag**:
    - Located in [AppConfig.java](../../spendbuddy-android-app/app/src/main/java/com/rakeshmalik/expenseiq/AppConfig.java).
    - **Must remain `false` in production**.

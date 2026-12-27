@@ -185,17 +185,13 @@ public class SiteCache {
             }
         }
 
-        // For non-HTML assets, return cached copy immediately if available
-        if (!isMainHtml && cachedBytes != null && cachedBytes.length > 0) {
+        // Always return cached copy immediately (including index.html) for instant offline-first startup.
+        // Remote updates are fetched on first install or when the user triggers a manual cache refresh.
+        if (cachedBytes != null && cachedBytes.length > 0) {
             return cachedBytes;
         }
 
-        // If main HTML was recently verified (< 10 seconds ago), return cached copy immediately
-        if (isMainHtml && cachedBytes != null && (System.currentTimeMillis() - lastHtmlCheckTime < 10000L)) {
-            return cachedBytes;
-        }
-
-        // For HTML (or cache miss on other files), fetch with conditional validation
+        // Cache miss: fetch from network and save to disk
         try {
             URL url = new URL(urlStr);
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();

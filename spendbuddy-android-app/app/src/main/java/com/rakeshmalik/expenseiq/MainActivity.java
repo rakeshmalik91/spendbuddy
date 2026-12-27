@@ -490,30 +490,37 @@ public class MainActivity extends AppCompatActivity {
             final boolean finalLocalAvailable = localAvailable;
             final String finalUrl = finalLocalAvailable ? localHost : AppConfig.WEB_URL;
 
-            boolean contentChanged = false;
-            if (!finalLocalAvailable) {
-                contentChanged = siteCache.checkAndUpdateMainHtml(finalUrl);
-            }
-
-            final boolean siteUpdated = contentChanged;
-
             runOnUiThread(() -> {
-                webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+                webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
                 if (finalLocalAvailable) {
                     currentLoadedBaseUrl = localHost;
                     showDebugBadge();
                 } else {
                     currentLoadedBaseUrl = AppConfig.WEB_URL;
                     hideDebugBadge();
-                    if (siteUpdated) {
-                        Log.d("MainActivity", "Website content changed on startup; clearing WebView cache.");
-                        webView.clearCache(true);
-                    }
                 }
                 webView.loadUrl(currentLoadedBaseUrl);
-
             });
         }).start();
+    }
+
+    /**
+     * Clears both the local SiteCache and Chromium WebView cache, then reloads the app
+     * directly from the remote server to pick up newly deployed website changes.
+     */
+    public void forceFullRefresh() {
+        Log.d("MainActivity", "Manual full refresh requested: clearing SiteCache and WebView cache.");
+        if (siteCache != null) {
+            siteCache.clearCache();
+        }
+        if (webView != null) {
+            webView.clearCache(true);
+            webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+            String targetUrl = (currentLoadedBaseUrl != null && !currentLoadedBaseUrl.isEmpty())
+                ? currentLoadedBaseUrl
+                : AppConfig.WEB_URL;
+            webView.loadUrl(targetUrl);
+        }
     }
 
     private void showDebugBadge() {

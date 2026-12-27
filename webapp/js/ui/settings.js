@@ -1405,7 +1405,37 @@ export function getDaySeparatorHTML(dateStr, dataset, totalCols = 7, selectedInd
     </tr>`;
 }
 
+export async function forceAppUpdate() {
+    showLoader('Refreshing app from server...');
+    toast('Clearing cache & downloading latest version...', 'info');
+
+    // Android WebView path: wipe SiteCache + Chromium cache and reload from server
+    if (typeof window !== 'undefined' && window.Android && typeof window.Android.forceFullRefresh === 'function') {
+        window.Android.forceFullRefresh();
+        return;
+    }
+
+    // Browser path: clear Cache Storage & service workers, then force a cache-bypassing reload
+    try {
+        if (typeof caches !== 'undefined' && caches.keys) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map(k => caches.delete(k)));
+        }
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker?.getRegistrations) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(r => r.unregister()));
+        }
+    } catch (e) {
+        console.warn('Could not fully clear browser caches before refresh:', e);
+    }
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('_refresh', Date.now().toString());
+    window.location.replace(url.toString());
+}
+
 if (typeof window !== 'undefined') {
+    window.forceAppUpdate = forceAppUpdate;
     window.toggleDateSort = function() {
         if (state.sortCol === 'date') {
             state.sortAsc = !state.sortAsc;
