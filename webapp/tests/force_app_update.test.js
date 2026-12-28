@@ -15,6 +15,16 @@ describe('forceAppUpdate', () => {
         jest.restoreAllMocks();
     });
 
+    it('returns false and skips refresh when Android reports offline', async () => {
+        const forceFullRefresh = jest.fn();
+        window.Android = { forceFullRefresh, isOnline: jest.fn(() => false) };
+
+        const result = await forceAppUpdate();
+
+        expect(result).toBe(false);
+        expect(forceFullRefresh).not.toHaveBeenCalled();
+    });
+
     it('invokes Android.forceFullRefresh when running inside Android WebView', async () => {
         const forceFullRefresh = jest.fn();
         window.Android = { forceFullRefresh };

@@ -412,10 +412,13 @@ function startAuthFlow() {
                     }
                 }
             } else {
-                if (optimisticLoadTriggered) {
+                // Never wipe localStorage or log out while offline (Firebase Auth can emit null
+                // if token refresh fails without network, which would destroy queued offline edits).
+                const nativeOffline = typeof window !== 'undefined' && window.Android && typeof window.Android.isOnline === 'function' && !window.Android.isOnline();
+                if (optimisticLoadTriggered && navigator.onLine !== false && !nativeOffline) {
                     clearExpmanStorage();
                     location.reload();
-                } else {
+                } else if (!optimisticLoadTriggered) {
                     overlay.style.display = 'flex';
                     hideLoader();
                     setupModal();

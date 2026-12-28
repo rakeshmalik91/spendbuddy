@@ -39,6 +39,11 @@ public class WebAppInterface {
     }
 
     @JavascriptInterface
+    public boolean isOnline() {
+        return mainActivity.isNetworkAvailable();
+    }
+
+    @JavascriptInterface
     public void requestLocation() {
         mainActivity.runOnUiThread(new Runnable() {
             @Override

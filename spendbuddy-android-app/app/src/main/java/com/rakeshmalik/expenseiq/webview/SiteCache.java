@@ -32,6 +32,54 @@ public class SiteCache {
         return cacheDir;
     }
 
+    /**
+     * Reads cached bytes for a given safeFileName directly from disk without any network access.
+     * Returns null if not cached or unreadable.
+     */
+    public byte[] getCachedBytes(String safeFileName) {
+        if (safeFileName == null || safeFileName.isEmpty()) return null;
+        File file = new File(cacheDir, safeFileName);
+        if (file.exists() && file.isFile() && file.length() > 0) {
+            try {
+                return readFile(file);
+            } catch (IOException e) {
+                Log.w(TAG, "Error reading cached file: " + safeFileName, e);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Computes a deterministic, filesystem-safe cache filename.
+     * - For the main site index.html, query strings (e.g. ?_refresh=...) are stripped so the
+     *   cached app shell is never orphaned across reloads.
+     * - For external CDN hosts, the host is prefixed to avoid cross-origin collisions.
+     * - Very long names (e.g. Google Fonts CSS URLs) are hashed to prevent ENAMETOOLONG on ext4.
+     */
+    public static String toSafeFileName(String host, String cleanPath, String query, boolean isMainSite) {
+        boolean isMainHtml = isMainSite && (cleanPath == null || cleanPath.isEmpty() || cleanPath.equals("/") || cleanPath.equals("index.html"));
+        if (isMainHtml) {
+            return "index.html";
+        }
+        String queryStr = "";
+        if (query != null && !query.isEmpty()) {
+            queryStr = "_" + query.replaceAll("[^a-zA-Z0-9_.-]", "_");
+        }
+        String safeHost = (host != null) ? host.replaceAll("[^a-zA-Z0-9_-]", "_") : "";
+        String hostPrefix = isMainSite ? "" : ("ext_" + safeHost + "_");
+        String path = (cleanPath != null) ? cleanPath : "";
+        int extIndex = path.lastIndexOf(".");
+        String baseName = (extIndex != -1) ? path.substring(0, extIndex).replace("/", "_") : path.replace("/", "_");
+        String ext = (extIndex != -1) ? path.substring(extIndex) : "";
+        String candidate = hostPrefix + baseName + queryStr + ext;
+        if (candidate.length() > 120) {
+            String hash = Integer.toHexString(candidate.hashCode());
+            String shortExt = (ext.length() <= 10) ? ext : "";
+            candidate = hostPrefix + "h_" + hash + shortExt;
+        }
+        return candidate;
+    }
+
     public void clearCache() {
         if (cacheDir.exists()) {
             File[] files = cacheDir.listFiles();

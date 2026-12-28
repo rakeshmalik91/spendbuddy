@@ -175,7 +175,7 @@ describe('Offline Mode & 3-Way Merge Sync Engine', () => {
             const badge = document.getElementById('offline-badge');
             expect(badge.classList.contains('hidden')).toBe(false);
             expect(badge.textContent).toContain('Offline');
-            expect(badge.textContent).toContain('1 pending');
+            expect(badge.textContent).toContain('1 file');
         });
 
         it('auto-merges and retries on ETag CONFLICT_DETECTED without throwing or overwriting remote row', async () => {

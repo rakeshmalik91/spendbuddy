@@ -81,16 +81,17 @@ export function updateOfflineBadge() {
     const pendingCount = Object.keys(getPendingOfflineFiles()).length;
     const online = isOnline();
 
+    const fileLabel = pendingCount === 1 ? '1 file' : `${pendingCount} files`;
     if (!online) {
         badge.classList.remove('hidden');
         badge.classList.remove('pending-only');
-        const label = pendingCount > 0 ? `Offline · ${pendingCount} pending` : 'Offline';
+        const label = pendingCount > 0 ? `Offline · ${fileLabel}` : 'Offline';
         badge.innerHTML = `<span>📡</span><span>${label}</span>`;
         badge.title = 'You are offline. Changes are saved locally and will sync automatically when back online.';
     } else if (pendingCount > 0) {
         badge.classList.remove('hidden');
         badge.classList.add('pending-only');
-        badge.innerHTML = `<span>⏳</span><span>${pendingCount} pending sync</span>`;
+        badge.innerHTML = `<span>⏳</span><span>Syncing ${fileLabel}</span>`;
         badge.title = 'Syncing offline changes to cloud...';
     } else {
         badge.classList.add('hidden');

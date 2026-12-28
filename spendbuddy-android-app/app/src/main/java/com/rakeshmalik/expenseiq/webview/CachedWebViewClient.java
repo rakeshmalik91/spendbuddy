@@ -90,26 +90,12 @@ public class CachedWebViewClient extends WebViewClient {
         String cleanPath = (relativePath.isEmpty() || relativePath.equals("/")) ? "index.html" : relativePath;
         boolean isMainHtml = isMainSite && cleanPath.equals("index.html");
 
-        // Include query params in cache filename to respect cache-busters (e.g. ?v=428 -> _v_428)
-        String query = url.getQuery();
-        String queryStr = "";
-        if (query != null && !query.isEmpty()) {
-            queryStr = "_" + query.replaceAll("[^a-zA-Z0-9_.-]", "_");
-        }
-
-        String hostPrefix = isMainSite ? "" : ("ext_" + host.replaceAll("[^a-zA-Z0-9_-]", "_") + "_");
-        int extIndex = cleanPath.lastIndexOf(".");
-        String safeFileName;
-        if (extIndex != -1) {
-            safeFileName = hostPrefix + cleanPath.substring(0, extIndex).replace("/", "_") + queryStr + cleanPath.substring(extIndex);
-        } else {
-            safeFileName = hostPrefix + cleanPath.replace("/", "_") + queryStr;
-        }
-
+        String safeFileName = SiteCache.toSafeFileName(host, cleanPath, url.getQuery(), isMainSite);
         byte[] bytes = siteCache.getOrFetch(urlStr, safeFileName, isMainHtml);
-        if (bytes != null) {
+        if (bytes != null && bytes.length > 0) {
             return createResponse(cleanPath, bytes);
         }
+        Log.w(TAG, "Cache miss (and network unavailable) for: " + urlStr + " (key=" + safeFileName + ")");
         return null;
     }
 
@@ -137,6 +123,18 @@ public class CachedWebViewClient extends WebViewClient {
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
         super.onReceivedError(view, request, error);
         if (request != null && request.isForMainFrame()) {
+            // Never show the offline error page if a cached copy of index.html exists on disk.
+            byte[] cachedHtml = siteCache.getCachedBytes("index.html");
+            if (cachedHtml != null && cachedHtml.length > 0) {
+                try {
+                    Log.d(TAG, "Main frame network error; serving cached index.html from SiteCache.");
+                    String html = new String(cachedHtml, "UTF-8");
+                    view.loadDataWithBaseURL(AppConfig.WEB_URL + "/", html, "text/html", "UTF-8", null);
+                    return;
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to load cached index.html fallback", e);
+                }
+            }
             String offlineHtml = "<!DOCTYPE html>\n" +
                 "<html lang=\"en\">\n" +
                 "<head>\n" +
@@ -211,6 +209,10 @@ public class CachedWebViewClient extends WebViewClient {
     @Override
     public void onPageFinished(WebView view, String url) {
         super.onPageFinished(view, url);
+        // Ensure a temporary LOAD_NO_CACHE from forceFullRefresh() never persists across future launches
+        if (view != null && view.getSettings() != null) {
+            view.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+        }
         if (AppConfig.WIPE_CACHE_ON_STARTUP) {
             view.evaluateJavascript(
                 "try {" +

@@ -271,12 +271,28 @@ export function handleSwipeEnd(e) {
                 window.Android.onWebAppReady();
             }
             
+            const resetPtr = () => {
+                if (mainContent) mainContent.style.transform = '';
+                if (spinnerContainer) {
+                    spinnerContainer.style.transform = '';
+                    spinnerContainer.style.transition = 'none';
+                }
+                if (spinner) {
+                    spinner.classList.remove('ptr-spinning');
+                    spinner.style.opacity = '0';
+                    spinner.style.transform = '';
+                }
+            };
+
             // Pull-to-refresh updates the site HTML/JS/CSS by clearing cache and reloading.
-            // Fresh cloud data then syncs automatically in the background after boot.
+            // If offline, reset the spinner immediately so the screen never gets stuck.
             if (typeof window.forceAppUpdate === 'function') {
-                window.forceAppUpdate();
+                Promise.resolve(window.forceAppUpdate()).then((started) => {
+                    if (started === false) setTimeout(resetPtr, 250);
+                }).catch(resetPtr);
             } else if (window.Android && typeof window.Android.forceFullRefresh === 'function') {
                 window.Android.forceFullRefresh();
+                setTimeout(resetPtr, 500);
             } else {
                 window.location.reload();
             }

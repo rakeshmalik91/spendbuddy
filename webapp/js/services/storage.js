@@ -301,6 +301,12 @@ export async function uploadFile(fileRef, content) {
         return;
     }
 
+    // Never upload plaintext to an encrypted account while the key is locked
+    if (state.encryptionEnabled && !state.encryptionKey) {
+        markFilePending(filename);
+        return;
+    }
+
     // Wait for any in-flight background data refresh to finish updating ETags first
     while (activeDataRefreshPromise) {
         try {
@@ -989,6 +995,13 @@ export async function syncCloudDataInBackground(specificFiles = null) {
         console.log('[CloudSync] Skipping — general sync already in progress.');
         return;
     }
+
+    // Flush any locally queued offline edits BEFORE acquiring activeDataRefreshPromise
+    // so flushPendingOfflineUploads() -> uploadFile() never deadlocks waiting on itself.
+    if (hasPendingOfflineChanges()) {
+        await flushPendingOfflineUploads();
+    }
+
     activeSyncCount++;
     state.cloudSyncInProgress = true;
     // Mark data-refresh phase active so concurrent uploads queue behind fresh ETags
@@ -1016,15 +1029,10 @@ export async function syncCloudDataInBackground(specificFiles = null) {
     if (syncInd) syncInd.classList.remove('hidden');
 
     try {
-        // If offline, skip cloud polling and keep the offline badge accurate
+        // Re-check connectivity after flush
         if (!isOnline()) {
             updateOfflineBadge();
             return;
-        }
-
-        // Flush any locally queued offline edits first so remote pulls never overwrite them
-        if (hasPendingOfflineChanges()) {
-            await flushPendingOfflineUploads();
         }
 
         let filesToSync = specificFiles;

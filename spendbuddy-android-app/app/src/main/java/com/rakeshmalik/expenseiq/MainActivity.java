@@ -488,10 +488,10 @@ public class MainActivity extends AppCompatActivity {
             }
 
             final boolean finalLocalAvailable = localAvailable;
-            final String finalUrl = finalLocalAvailable ? localHost : AppConfig.WEB_URL;
+            final boolean onlineNow = isNetworkAvailable();
 
             runOnUiThread(() -> {
-                webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+                webView.getSettings().setCacheMode(onlineNow ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
                 if (finalLocalAvailable) {
                     currentLoadedBaseUrl = localHost;
                     showDebugBadge();
@@ -507,7 +507,7 @@ public class MainActivity extends AppCompatActivity {
     /**
      * Checks whether the device currently has an active validated network connection.
      */
-    private boolean isNetworkAvailable() {
+    public boolean isNetworkAvailable() {
         try {
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm == null) return false;
@@ -530,6 +530,12 @@ public class MainActivity extends AppCompatActivity {
         if (!isNetworkAvailable()) {
             Log.d("MainActivity", "Manual full refresh skipped while offline to protect cached app.");
             Toast.makeText(this, "You are offline. Cannot update app cache right now.", Toast.LENGTH_SHORT).show();
+            evaluateJavascript(
+                "if (window.hideLoader) window.hideLoader();" +
+                "var mc = document.querySelector('.main-content'); if (mc) mc.style.transform = '';" +
+                "var sc = document.getElementById('ptr-spinner-container'); if (sc) { sc.style.transform = ''; sc.style.transition = 'none'; }" +
+                "var sp = document.getElementById('ptr-spinner'); if (sp) { sp.classList.remove('ptr-spinning'); sp.style.opacity = '0'; sp.style.transform = ''; }"
+            );
             return;
         }
         Log.d("MainActivity", "Manual full refresh requested: clearing SiteCache and WebView cache.");

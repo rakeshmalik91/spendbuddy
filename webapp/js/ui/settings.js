@@ -1406,10 +1406,13 @@ export function getDaySeparatorHTML(dateStr, dataset, totalCols = 7, selectedInd
 }
 
 export async function forceAppUpdate() {
-    // Refuse to wipe cache while offline so the cached app never breaks
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    // Refuse to wipe cache while offline so the cached app never breaks.
+    // Check both browser navigator.onLine and native Android ConnectivityManager.
+    const nativeOffline = typeof window !== 'undefined' && window.Android && typeof window.Android.isOnline === 'function' && !window.Android.isOnline();
+    if ((typeof navigator !== 'undefined' && navigator.onLine === false) || nativeOffline) {
+        hideLoader();
         toast('You are offline. Cannot update app right now.', 'warning');
-        return;
+        return false;
     }
 
     showLoader('Refreshing app from server...');
@@ -1418,7 +1421,7 @@ export async function forceAppUpdate() {
     // Android WebView path: wipe SiteCache + Chromium cache and reload from server
     if (typeof window !== 'undefined' && window.Android && typeof window.Android.forceFullRefresh === 'function') {
         window.Android.forceFullRefresh();
-        return;
+        return true;
     }
 
     // Browser path: clear Cache Storage & service workers, then force a cache-bypassing reload

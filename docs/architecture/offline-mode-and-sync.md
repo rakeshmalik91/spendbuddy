@@ -39,8 +39,8 @@ flowchart TD
 - Rendered inside `#toast-container` alongside `#sync-indicator` ([index.html](../../webapp/index.html), [toasts.css](../../webapp/css/components/toasts.css)).
 - Controlled by `updateOfflineBadge()` in [offline_sync.js](../../webapp/js/services/offline_sync.js):
   - **Offline, 0 pending**: `📡 Offline` (amber pill).
-  - **Offline, N pending**: `📡 Offline · N pending` (amber pill).
-  - **Online, N pending syncing**: `⏳ N pending sync` (blue pill).
+  - **Offline, N pending**: `📡 Offline · N file(s)` (amber pill).
+  - **Online, N pending syncing**: `⏳ Syncing N file(s)` (blue pill).
   - **Online, 0 pending**: hidden.
 
 ---
