@@ -800,12 +800,26 @@ export function renderSettings() {
         };
     }
     const cleanupButton = $('#btn-cleanup-trash-now');
-    if (cleanupButton) cleanupButton.onclick = async () => {
-        if (!window.confirm('Permanently delete expired transactions, split bills, and activity history older than the selected retention period?')) return;
-        cleanupButton.disabled = true;
-        try { const removed = await cleanupExpiredTrash(); toast(`Cleanup complete: ${removed} expired item(s) removed along with old activity history`, 'success'); }
-        catch (error) { console.error(error); toast('Trash cleanup failed', 'error'); }
-        finally { cleanupButton.disabled = false; }
+    if (cleanupButton) cleanupButton.onclick = () => {
+        openModal({
+            title: 'Clean Up Expired Data?',
+            message: 'Permanently delete expired transactions, split bills, and activity history older than the selected retention period?',
+            confirmLabel: 'Clean Up',
+            confirmClass: 'btn-danger',
+            onConfirm: async () => {
+                cleanupButton.disabled = true;
+                try {
+                    const removed = await cleanupExpiredTrash();
+                    toast(`Cleanup complete: ${removed} expired item(s) removed along with old activity history`, 'success');
+                } catch (error) {
+                    console.error(error);
+                    toast('Trash cleanup failed', 'error');
+                    return false;
+                } finally {
+                    cleanupButton.disabled = false;
+                }
+            }
+        });
     };
 }
 

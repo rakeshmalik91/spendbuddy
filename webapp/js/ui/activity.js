@@ -1,6 +1,7 @@
 import { state } from "../core/state.js";
 import { loadActivityHistory, restoreTrashedTransaction, permanentlyDeleteActivityEntry } from "../services/activity.js";
 import { toast } from "../utils/helpers.js";
+import { openModal } from "./modal.js";
 function escapeActivityText(value) {
  return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 }
@@ -28,7 +29,27 @@ export async function renderActivityHistory() {
  </article>`).join('');
   host.querySelectorAll('.activity-open').forEach(b=>b.addEventListener('click',()=>openActivityTarget(b.dataset.id)));
   host.querySelectorAll('.activity-restore').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;try{await restoreTrashedTransaction(b.dataset.id);await renderActivityHistory();}catch(e){console.error(e);toast('Could not restore transaction','error');b.disabled=false;}}));
-  host.querySelectorAll('.activity-permanent-delete').forEach(b=>b.addEventListener('click',async()=>{if(!window.confirm('Permanently delete this transaction? This cannot be undone.'))return;b.disabled=true;try{await permanentlyDeleteActivityEntry(b.dataset.id);toast('Transaction permanently deleted','success');await renderActivityHistory();}catch(e){console.error(e);toast('Could not permanently delete transaction','error');b.disabled=false;}}));
+  host.querySelectorAll('.activity-permanent-delete').forEach(b=>b.addEventListener('click',()=>{
+   openModal({
+    title: 'Delete Permanently?',
+    message: 'Permanently delete this transaction? This cannot be undone.',
+    confirmLabel: 'Delete Permanently',
+    confirmClass: 'btn-danger',
+    onConfirm: async () => {
+     b.disabled = true;
+     try {
+      await permanentlyDeleteActivityEntry(b.dataset.id);
+      toast('Transaction permanently deleted', 'success');
+      await renderActivityHistory();
+     } catch (e) {
+      console.error(e);
+      toast('Could not permanently delete transaction', 'error');
+      b.disabled = false;
+      return false;
+     }
+    }
+   });
+  }));
  } catch (error) {
   console.error('Failed to load activity history:', error);
   host.innerHTML=`<div style="padding:20px;color:var(--text-dim)">Could not load activity history. ${error?.message==='Activity history request timed out'?'The storage request timed out.':'Check your connection and storage access.'}<div style="margin-top:12px"><button type="button" class="btn btn-secondary" id="activity-retry">Retry</button></div></div>`;

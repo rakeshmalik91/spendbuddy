@@ -4,6 +4,7 @@ import { amountToStr, saveBalanceCSV } from "../services/storage.js";
 import { escHtml, getLocalDateString, toast } from "../utils/helpers.js";
 import { evaluateExpression } from "./form.js";
 import { ensureChartFullscreenButton, openChartPopup } from "./chart_popup.js";
+import { openModal } from "./modal.js";
 
 let newColumnDate = null;
 let currentAccounts = [];
@@ -601,22 +602,30 @@ export function renderBalanceTracker() {
 
     // Attach delete listeners
     $$('.delete-balance-btn').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
+        btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (!confirm("Are you sure you want to delete this balance record?")) return;
             const id = e.currentTarget.dataset.id;
-            const idx = state.balanceData.findIndex(d => d.id === id);
-            if (idx !== -1) {
-                state.balanceData.splice(idx, 1);
-                renderBalanceTracker();
-                try {
-                    await saveBalanceCSV();
-                    toast("Deleted balance record.", "success");
-                } catch (err) {
-                    console.error(err);
-                    toast("Failed to delete record from cloud.", "error");
+            openModal({
+                title: 'Delete Balance Record?',
+                message: 'Are you sure you want to delete this balance record?',
+                confirmLabel: 'Delete',
+                confirmClass: 'btn-danger',
+                onConfirm: async () => {
+                    const idx = state.balanceData.findIndex(d => d.id === id);
+                    if (idx !== -1) {
+                        state.balanceData.splice(idx, 1);
+                        renderBalanceTracker();
+                        try {
+                            await saveBalanceCSV();
+                            toast("Deleted balance record.", "success");
+                        } catch (err) {
+                            console.error(err);
+                            toast("Failed to delete record from cloud.", "error");
+                            return false;
+                        }
+                    }
                 }
-            }
+            });
         });
     });
 
