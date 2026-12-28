@@ -171,3 +171,27 @@ Every transaction write path routes through `saveYearCSV()` → `uploadFile()` (
 | **Locked encryption key** | E2E encryption enabled while `state.encryptionKey` is unavailable | Conflict merge/sync pauses until the key is unlocked. |
 | **Retry cap (3 attempts)** | Continuous simultaneous writes from multiple devices | After 3 failed attempts, the upload aborts and stays queued for the next sync cycle. |
 
+---
+
+## 6. Offline Edge-Case Audit Log (Critical & Secondary)
+
+### 🔴 Critical Issues
+
+| # | Issue | Root Cause | Resolution / Status |
+| :--- | :--- | :--- | :--- |
+| **1** | **Reconnect sync deadlock** | `syncCloudDataInBackground()` created `activeDataRefreshPromise` before calling `flushPendingOfflineUploads()`, which called `uploadFile()` and awaited `activeDataRefreshPromise`. | ✅ **Fixed** (`storage.js`): `flushPendingOfflineUploads()` now runs **before** creating `activeDataRefreshPromise`. |
+| **2** | **`onAuthStateChanged(null)` wipes offline data** | When Firebase Auth failed to refresh a token offline and emitted `user === null`, `init.js` ran `clearExpmanStorage(); location.reload();`, destroying queued offline edits and local cache. | ✅ **Fixed** (`init.js`): Skips `clearExpmanStorage()` and reload whenever `navigator.onLine === false` or `Android.isOnline() === false`. |
+| **3** | **Encrypted accounts cannot unlock offline** | `setupUnlockForm()` called `await verifyPassword(pwd)` (network Firebase Auth check) before deriving the local AES-GCM key. | ✅ **Fixed** (`encryption_manager.js`): Stores an encrypted sentinel (`expman_enc_verifier`) on online unlock/toggle/password change; offline unlock verifies via AES-GCM decryption (with fallback to cached `ENC:` files). |
+| **4** | **Plaintext upload when encryption is locked** | Local cache stores plaintext; if `flushPendingOfflineUploads()` ran while `state.encryptionEnabled && !state.encryptionKey`, `uploadFile()` would have uploaded unencrypted data. | ✅ **Fixed** (`storage.js`): `uploadFile()` keeps files queued locally whenever `state.encryptionEnabled && !state.encryptionKey`. |
+| **5** | **`forceFullRefresh()` can brick cache on dead Wi-Fi / captive portal** | `MainActivity.isNetworkAvailable()` only checked `NET_CAPABILITY_INTERNET`, not `NET_CAPABILITY_VALIDATED`, and cleared `SiteCache` before verifying server reachability. | ✅ **Fixed** (`MainActivity.java`): Requires `NET_CAPABILITY_VALIDATED` **and** confirms `GET <targetUrl>/index.html` returns HTTP 2xx before wiping `SiteCache` or WebView cache; resets loader & pull-to-refresh spinner on failure. |
+
+### 🟡 Secondary Edge Cases
+
+| # | Issue | Impact | Status / Mitigation |
+| :--- | :--- | :--- | :--- |
+| **6** | **Identical ID-less manual rows collapse during 3-way merge** | Two identical expenses on the same day without a `TransactionId` share the same composite key in `new Map(...)`, dropping one on conflict merge. | ⏳ **Open**: Suffix duplicate composite keys within the same file (`#1`, `#2`), or assign `__TXN_...` IDs on manual creation. |
+| **7** | **Missing `,Deleted` header in `scheduled_transaction.csv`** | Header has 22 columns while rows emit 23 (ending with `deleted`), so PapaParse places the 23rd value in `__parsed_extra` during CSV round-trips. | ⏳ **Open**: Add `,Deleted` to the `scheduled_transaction.csv` header in `storage.js`. |
+| **8** | **Google Drive auto-backup runs on offline boot** | `checkAndTriggerAutoBackup()` executes on offline launch and records a bogus `LAST_ERROR` in `localStorage`. | ⏳ **Open**: Guard `checkAndTriggerAutoBackup()` with `isOnline()`. |
+| **9** | **Uncached historical years / `bulkUpdateCSVs` partial migration** | Renaming a category or mode offline migrates only already-loaded year CSVs; unloaded past years stay unchanged until migrated online. | ℹ️ **By Design**: Unloaded years require Firebase `listAll()`. |
+| **10** | **Firebase Auth iframe & external map tiles** | `expense-manager-iq.firebaseapp.com/__/auth/iframe.js`, Leaflet tiles, and Nominatim reverse geocoding are not cached in `SiteCache`. | ℹ️ **By Design**: Non-blocking offline after Critical #2 is fixed; map tiles and geocoding remain online-only. |
+

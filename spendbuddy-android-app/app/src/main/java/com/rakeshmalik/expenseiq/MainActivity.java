@@ -505,7 +505,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * Checks whether the device currently has an active validated network connection.
+     * Checks whether the device currently has an active, validated internet connection.
      */
     public boolean isNetworkAvailable() {
         try {
@@ -514,42 +514,77 @@ public class MainActivity extends AppCompatActivity {
             android.net.Network network = cm.getActiveNetwork();
             if (network == null) return false;
             android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
-            return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            return caps != null
+                && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
         } catch (Exception e) {
             Log.w("MainActivity", "Could not check network availability", e);
             return true;
         }
     }
 
+    private void resetLoaderAndPullToRefresh() {
+        evaluateJavascript(
+            "if (window.hideLoader) window.hideLoader();" +
+            "var mc = document.querySelector('.main-content'); if (mc) mc.style.transform = '';" +
+            "var sc = document.getElementById('ptr-spinner-container'); if (sc) { sc.style.transform = ''; sc.style.transition = 'none'; }" +
+            "var sp = document.getElementById('ptr-spinner'); if (sp) { sp.classList.remove('ptr-spinning'); sp.style.opacity = '0'; sp.style.transform = ''; }"
+        );
+    }
+
     /**
      * Clears both the local SiteCache and Chromium WebView cache, then reloads the app
      * directly from the remote server to pick up newly deployed website changes.
-     * Refuses to wipe cache while offline so the cached app never breaks.
+     * Verifies both connectivity and server reachability BEFORE wiping any cached files
+     * so captive portals or flaky Wi-Fi can never brick the working offline app.
      */
     public void forceFullRefresh() {
         if (!isNetworkAvailable()) {
             Log.d("MainActivity", "Manual full refresh skipped while offline to protect cached app.");
             Toast.makeText(this, "You are offline. Cannot update app cache right now.", Toast.LENGTH_SHORT).show();
-            evaluateJavascript(
-                "if (window.hideLoader) window.hideLoader();" +
-                "var mc = document.querySelector('.main-content'); if (mc) mc.style.transform = '';" +
-                "var sc = document.getElementById('ptr-spinner-container'); if (sc) { sc.style.transform = ''; sc.style.transition = 'none'; }" +
-                "var sp = document.getElementById('ptr-spinner'); if (sp) { sp.classList.remove('ptr-spinning'); sp.style.opacity = '0'; sp.style.transform = ''; }"
-            );
+            resetLoaderAndPullToRefresh();
             return;
         }
-        Log.d("MainActivity", "Manual full refresh requested: clearing SiteCache and WebView cache.");
-        if (siteCache != null) {
-            siteCache.clearCache();
-        }
-        if (webView != null) {
-            webView.clearCache(true);
-            webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
-            String targetUrl = (currentLoadedBaseUrl != null && !currentLoadedBaseUrl.isEmpty())
-                ? currentLoadedBaseUrl
-                : AppConfig.WEB_URL;
-            webView.loadUrl(targetUrl);
-        }
+
+        final String targetUrl = (currentLoadedBaseUrl != null && !currentLoadedBaseUrl.isEmpty())
+            ? currentLoadedBaseUrl
+            : AppConfig.WEB_URL;
+        final String probeUrl = targetUrl.endsWith("/") ? targetUrl + "index.html" : targetUrl + "/index.html";
+
+        new Thread(() -> {
+            boolean reachable = false;
+            try {
+                URL url = new URL(probeUrl);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(3000);
+                conn.setRequestMethod("GET");
+                int code = conn.getResponseCode();
+                reachable = (code >= 200 && code < 300);
+                conn.disconnect();
+            } catch (Exception e) {
+                Log.w("MainActivity", "Reachability probe failed before refresh: " + e.getMessage());
+            }
+
+            final boolean canRefresh = reachable;
+            runOnUiThread(() -> {
+                if (!canRefresh) {
+                    Toast.makeText(MainActivity.this, "Server unreachable. Kept cached app intact.", Toast.LENGTH_SHORT).show();
+                    resetLoaderAndPullToRefresh();
+                    return;
+                }
+                Log.d("MainActivity", "Server reachable; clearing SiteCache and WebView cache for full refresh.");
+                if (siteCache != null) {
+                    siteCache.clearCache();
+                }
+                if (webView != null) {
+                    webView.clearCache(true);
+                    webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+                    webView.loadUrl(targetUrl);
+                }
+            });
+        }).start();
     }
 
     private void showDebugBadge() {

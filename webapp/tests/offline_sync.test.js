@@ -7,6 +7,8 @@ import {
     saveBaseSnapshot
 } from '../js/services/offline_sync.js';
 import { uploadFile, syncCloudDataInBackground, forceReleaseSyncLock } from '../js/services/storage.js';
+import { storeEncryptionVerifier, verifyPasswordOffline } from '../js/services/encryption_manager.js';
+import * as cryptoUtils from '../js/utils/crypto.js';
 import { state } from '../js/core/state.js';
 
 const fbStorage = require("https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js");
@@ -217,6 +219,34 @@ describe('Offline Mode & 3-Way Merge Sync Engine', () => {
             state.cloudSyncInProgress = true;
             forceReleaseSyncLock();
             expect(state.cloudSyncInProgress).toBe(false);
+        });
+
+        it('keeps file pending instead of uploading plaintext when encryption is enabled but locked', async () => {
+            Object.defineProperty(navigator, 'onLine', { writable: true, configurable: true, value: true });
+            state.encryptionEnabled = true;
+            state.encryptionKey = null;
+            const uploadSpy = jest.spyOn(fbStorage, 'uploadString');
+            const fileRef = { fullPath: 'u@example.com/2026.csv', name: '2026.csv' };
+
+            await uploadFile(fileRef, 'Date,Amount\n2026-12-01,100');
+
+            expect(uploadSpy).not.toHaveBeenCalled();
+            expect(Object.keys(getPendingOfflineFiles())).toContain('2026.csv');
+            state.encryptionEnabled = false;
+        });
+
+        it('verifyPasswordOffline validates via encrypted sentinel and rejects wrong password', async () => {
+            jest.spyOn(cryptoUtils, 'deriveKey').mockImplementation(async (pwd) => ({ pwd }));
+            jest.spyOn(cryptoUtils, 'encryptData').mockImplementation(async (key, text) => `ENC:${key.pwd}:${text}`);
+            jest.spyOn(cryptoUtils, 'decryptData').mockImplementation(async (key, str) => {
+                const [, savedPwd, text] = str.split(':');
+                if (key.pwd !== savedPwd) throw new Error('OperationError');
+                return text;
+            });
+
+            await storeEncryptionVerifier({ pwd: 'SecretPassword1!' });
+            await expect(verifyPasswordOffline('SecretPassword1!')).resolves.toEqual({ pwd: 'SecretPassword1!' });
+            await expect(verifyPasswordOffline('WrongPassword!')).rejects.toThrow('Incorrect password');
         });
     });
 });
