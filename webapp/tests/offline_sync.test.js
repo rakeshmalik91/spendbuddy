@@ -73,6 +73,18 @@ describe('Offline Mode & 3-Way Merge Sync Engine', () => {
             expect(merged).toContain('ID_LOCAL');
             expect(merged).toContain('ID_REMOTE');
         });
+
+        it('preserves duplicate identical ID-less manual rows during 3-way merge', () => {
+            const coffee = '2026-12-01,50.00,INR,Food,UPI,,Expense,manual,,,,false';
+            const base = [header, coffee].join('\n');
+            const local = [header, coffee, coffee].join('\n');
+            const remote = [header, coffee, '2026-12-02,100.00,INR,Food,UPI,Snack,Expense,manual,txn_r,,,false'].join('\n');
+
+            const merged = mergeFileContent('2026.csv', base, local, remote);
+            const coffeeMatches = merged.split('\n').filter(line => line === coffee);
+            expect(coffeeMatches.length).toBe(2);
+            expect(merged).toContain('txn_r');
+        });
     });
 
     describe('3-way merge for scheduled_transaction.csv, balance.csv, location.csv, metadata.csv', () => {

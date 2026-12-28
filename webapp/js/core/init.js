@@ -3,7 +3,7 @@ import { initAuth, getUserEmail, loginUser, signupUser, logoutUser, deleteUserAc
 import { getStorage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { setupSort, setupFilters } from "../ui/filters.js";
 import { loadMetadata, loadAllCSVs, loadScheduledCSV, syncCloudDataInBackground, startBackgroundRefresh, loadLocationsCsv, flushPendingOfflineUploads, forceReleaseSyncLock } from "../services/storage.js";
-import { updateOfflineBadge } from "../services/offline_sync.js";
+import { updateOfflineBadge, isOnline } from "../services/offline_sync.js";
 import { state } from "./state.js";
 import { toast, validatePasswordStrength } from "../utils/helpers.js";
 import { setupForm } from "../ui/form.js";
@@ -225,10 +225,12 @@ export const initApp = async () => {
     // Schedule a background refresh every 5 minutes
     startBackgroundRefresh();
 
-    // Check and trigger periodic Google Drive auto-backup if due
-    import('../services/google_drive.js').then(m => m.checkAndTriggerAutoBackup()).catch(e => {
-        console.warn('Google Drive auto-backup check failed on boot:', e);
-    });
+    // Check and trigger periodic Google Drive auto-backup if due (only when online)
+    if (isOnline()) {
+        import('../services/google_drive.js').then(m => m.checkAndTriggerAutoBackup()).catch(e => {
+            console.warn('Google Drive auto-backup check failed on boot:', e);
+        });
+    }
 };
 
 function setupChartDefaults() {

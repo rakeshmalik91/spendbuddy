@@ -191,7 +191,7 @@ export async function loadBalanceCSV() {
 
 export async function saveScheduledCSV() {
     if (USE_LOCAL_DATA) return;
-    const header = 'ID,Disabled,Amount,Amount Expression,Currency,Category,Transaction Mode,Note,Frequency,Recur Month,Recur Day,Recur Weekday,Start Date,Last Run Date,Next Run Date,End Condition,End Date,Max Occurrences,Run Count,Transaction Type,Location,Tag';
+    const header = 'ID,Disabled,Amount,Amount Expression,Currency,Category,Transaction Mode,Note,Frequency,Recur Month,Recur Day,Recur Weekday,Start Date,Last Run Date,Next Run Date,End Condition,End Date,Max Occurrences,Run Count,Transaction Type,Location,Tag,Deleted';
     const rows = state.scheduledTransactions.map(e => {
         const expr = csvEscape(e.amountExpression || '');
         const weekdaysStr = (e.recur_weekdays && e.recur_weekdays.length > 0) ? e.recur_weekdays.join('|') : (!isNaN(e.recur_weekday) && e.recur_weekday !== null ? e.recur_weekday : '');

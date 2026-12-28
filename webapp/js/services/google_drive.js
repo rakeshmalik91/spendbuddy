@@ -4,6 +4,7 @@ import { toast, getLocalDateString } from "../utils/helpers.js";
 import { updateUserSettings, loadUserSettings } from "./user_settings.js";
 import { getUserEmail } from "./auth.js";
 import { openModal } from "../ui/modal.js";
+import { isOnline } from "./offline_sync.js";
 
 // Storage Keys
 export const STORAGE_KEYS = {
@@ -707,6 +708,9 @@ export function showEnableDriveApiModal(enableUrl) {
  */
 export async function checkAndTriggerAutoBackup() {
     try {
+        if (!isOnline()) {
+            return;
+        }
         const state = getGoogleDriveConnectionState();
         if (!state.isConnected || !state.autoBackup) {
             return;

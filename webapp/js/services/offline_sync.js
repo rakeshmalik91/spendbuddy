@@ -273,6 +273,21 @@ function mergeSingleRow(filename, baseRow, localRow, remoteRow, allHeaders) {
     return merged;
 }
 
+function indexRowsWithUniqueKeys(filename, rows) {
+    const counts = new Map();
+    const map = new Map();
+    for (const row of rows) {
+        const baseKey = getRecordKeyForFile(filename, row);
+        const count = (counts.get(baseKey) || 0) + 1;
+        counts.set(baseKey, count);
+        // Keep the first occurrence unsuffixed so normal single rows match existing IDs;
+        // suffix duplicate composite keys (#2, #3, ...) so identical ID-less rows never collapse.
+        const uniqueKey = count === 1 ? baseKey : `${baseKey}#${count}`;
+        map.set(uniqueKey, row);
+    }
+    return map;
+}
+
 function mergeCsvThreeWay(filename, baseText, localText, remoteText) {
     const base = parseCsvRows(baseText);
     const local = parseCsvRows(localText);
@@ -296,9 +311,9 @@ function mergeCsvThreeWay(filename, baseText, localText, remoteText) {
         return serializeCsvRows(headers, resultRows);
     }
 
-    const baseMap = new Map(base.rows.map(r => [getRecordKeyForFile(filename, r), r]));
-    const localMap = new Map(local.rows.map(r => [getRecordKeyForFile(filename, r), r]));
-    const remoteMap = new Map(remote.rows.map(r => [getRecordKeyForFile(filename, r), r]));
+    const baseMap = indexRowsWithUniqueKeys(filename, base.rows);
+    const localMap = indexRowsWithUniqueKeys(filename, local.rows);
+    const remoteMap = indexRowsWithUniqueKeys(filename, remote.rows);
 
     // For year CSVs, link rows whose pipe-separated TransactionId sets overlap
     const allKeys = new Set([...localMap.keys(), ...remoteMap.keys(), ...baseMap.keys()]);
