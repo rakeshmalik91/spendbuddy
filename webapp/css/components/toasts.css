@@ -112,3 +112,34 @@
     0% { transform: scale(1); }
     100% { transform: scale(1.4); }
 }
+
+/* ══════════════ OFFLINE STATUS BADGE ══════════════ */
+.offline-badge {
+    background: rgba(245, 158, 11, 0.16);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    backdrop-filter: blur(8px);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    width: max-content;
+    align-self: flex-end;
+    pointer-events: auto;
+    order: 998;
+    white-space: nowrap;
+}
+
+.offline-badge.pending-only {
+    background: rgba(99, 138, 255, 0.16);
+    color: #93c5fd;
+    border-color: rgba(99, 138, 255, 0.45);
+}
+
+.offline-badge.hidden {
+    display: none;
+}

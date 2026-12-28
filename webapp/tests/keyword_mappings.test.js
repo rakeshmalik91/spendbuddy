@@ -40,6 +40,10 @@ jest.mock('../js/services/storage.js', () => ({
             return mockCsvContent;
         }
         return null;
+    }),
+    uploadFile: jest.fn(async (fileRef, content) => {
+        const fbStorage = require('https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js');
+        return fbStorage.uploadString(fileRef, content);
     })
 }));
 

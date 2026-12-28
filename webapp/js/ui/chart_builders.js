@@ -1565,10 +1565,6 @@ export function isScheduledInlineEditModified(idx) {
 }
 
 export async function saveScheduledInlineEdit(idx) {
-    if (state.cloudSyncInProgress) {
-        toast('Please wait for cloud sync to complete...', 'error');
-        return;
-    }
     const st = state.scheduledTransactions[idx];
     if (!st) return;
 

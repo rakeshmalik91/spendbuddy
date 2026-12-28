@@ -505,10 +505,33 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
+     * Checks whether the device currently has an active validated network connection.
+     */
+    private boolean isNetworkAvailable() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            android.net.Network network = cm.getActiveNetwork();
+            if (network == null) return false;
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception e) {
+            Log.w("MainActivity", "Could not check network availability", e);
+            return true;
+        }
+    }
+
+    /**
      * Clears both the local SiteCache and Chromium WebView cache, then reloads the app
      * directly from the remote server to pick up newly deployed website changes.
+     * Refuses to wipe cache while offline so the cached app never breaks.
      */
     public void forceFullRefresh() {
+        if (!isNetworkAvailable()) {
+            Log.d("MainActivity", "Manual full refresh skipped while offline to protect cached app.");
+            Toast.makeText(this, "You are offline. Cannot update app cache right now.", Toast.LENGTH_SHORT).show();
+            return;
+        }
         Log.d("MainActivity", "Manual full refresh requested: clearing SiteCache and WebView cache.");
         if (siteCache != null) {
             siteCache.clearCache();

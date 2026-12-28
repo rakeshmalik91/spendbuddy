@@ -58,20 +58,37 @@ public class CachedWebViewClient extends WebViewClient {
         String host = url.getHost();
         if (host == null) return null;
 
-        // Only intercept requests for our specific website shell.
-        if (host.equals(SITE_HOST) || host.equals("www." + SITE_HOST) || host.equals("spendbuddy.firebaseapp.com")) {
-            return serveFromCache(url);
+        // Intercept main website shell AND static CDN dependencies required for offline boot
+        // (Firebase JS SDK modules, Google Fonts, Leaflet, JS CDNs).
+        // API/auth/storage endpoints (firebasestorage, identitytoolkit, googleapis) are never cached here.
+        if (isCacheableHost(host)) {
+            boolean isMainSite = isMainSiteHost(host);
+            return serveFromCache(url, isMainSite);
         }
 
         return null;
     }
 
-    private WebResourceResponse serveFromCache(Uri url) {
+    private boolean isMainSiteHost(String host) {
+        return host.equals(SITE_HOST) || host.equals("www." + SITE_HOST) || host.equals("spendbuddy.firebaseapp.com");
+    }
+
+    private boolean isCacheableHost(String host) {
+        if (isMainSiteHost(host)) return true;
+        return host.equals("www.gstatic.com")
+            || host.equals("fonts.googleapis.com")
+            || host.equals("fonts.gstatic.com")
+            || host.equals("unpkg.com")
+            || host.equals("cdn.jsdelivr.net");
+    }
+
+    private WebResourceResponse serveFromCache(Uri url, boolean isMainSite) {
         String urlStr = url.toString();
+        String host = url.getHost() != null ? url.getHost() : "";
         String path = url.getPath();
         String relativePath = (path != null) ? path.replaceAll("^/+", "") : "";
         String cleanPath = (relativePath.isEmpty() || relativePath.equals("/")) ? "index.html" : relativePath;
-        boolean isMainHtml = cleanPath.equals("index.html");
+        boolean isMainHtml = isMainSite && cleanPath.equals("index.html");
 
         // Include query params in cache filename to respect cache-busters (e.g. ?v=428 -> _v_428)
         String query = url.getQuery();
@@ -79,13 +96,14 @@ public class CachedWebViewClient extends WebViewClient {
         if (query != null && !query.isEmpty()) {
             queryStr = "_" + query.replaceAll("[^a-zA-Z0-9_.-]", "_");
         }
-        
+
+        String hostPrefix = isMainSite ? "" : ("ext_" + host.replaceAll("[^a-zA-Z0-9_-]", "_") + "_");
         int extIndex = cleanPath.lastIndexOf(".");
         String safeFileName;
         if (extIndex != -1) {
-            safeFileName = cleanPath.substring(0, extIndex).replace("/", "_") + queryStr + cleanPath.substring(extIndex);
+            safeFileName = hostPrefix + cleanPath.substring(0, extIndex).replace("/", "_") + queryStr + cleanPath.substring(extIndex);
         } else {
-            safeFileName = cleanPath.replace("/", "_") + queryStr;
+            safeFileName = hostPrefix + cleanPath.replace("/", "_") + queryStr;
         }
 
         byte[] bytes = siteCache.getOrFetch(urlStr, safeFileName, isMainHtml);

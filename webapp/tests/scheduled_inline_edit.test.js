@@ -257,13 +257,12 @@ describe('Scheduled Transactions - Type/Mode Display and Desktop Inline Edit', (
         expect(state.scheduledTransactions[0].txnType).toBe('Income');
     });
 
-    test('blocks save when cloudSyncInProgress is true', async () => {
+    test('allows save when cloudSyncInProgress is true (queued inside uploadFile)', async () => {
         state.cloudSyncInProgress = true;
         startScheduledInlineEdit(0);
 
         await saveScheduledInlineEdit(0);
-        expect(helpers.toast).toHaveBeenCalledWith('Please wait for cloud sync to complete...', 'error');
-        expect(storage.saveScheduledCSV).not.toHaveBeenCalled();
+        expect(storage.saveScheduledCSV).toHaveBeenCalledTimes(1);
     });
 
     test('keyboard events: Enter saves and Escape cancels', async () => {

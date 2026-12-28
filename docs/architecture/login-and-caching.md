@@ -108,7 +108,7 @@ Users can manually fetch the latest site assets (`html`/`js`/`css`) in two ways:
 - **Pull-to-Refresh gesture** ([swipe_navigation.js](../../webapp/js/utils/swipe_navigation.js)): Invokes `window.forceAppUpdate()` (or `window.Android.forceFullRefresh()` on Android) to clear the site cache and reload fresh assets from the server. After reload, fresh cloud data syncs automatically in the background.
 - **Standalone `Settings → App Update` section** (`#btn-force-app-update`): Invokes the same `window.forceAppUpdate()` flow.
 
-Data freshness itself is always maintained asynchronously in the background via `syncCloudDataInBackground()`, and any add/update/delete writes made while a background refresh is active are automatically queued behind `activeDataRefreshPromise` in [storage.js](../../webapp/js/services/storage.js) before ETag verification to avoid stale-hash conflicts.
+Data freshness itself is always maintained asynchronously in the background via `syncCloudDataInBackground()`, and any add/update/delete writes made while a background refresh is active are automatically queued behind `activeDataRefreshPromise` in [storage.js](../../webapp/js/services/storage.js) before ETag verification to avoid stale-hash conflicts. For full offline mode, external CDN caching, offline badge, and 3-way merge conflict resolution across all CSV/JSON files, see [offline-mode-and-sync.md](offline-mode-and-sync.md).
 
 ---
 

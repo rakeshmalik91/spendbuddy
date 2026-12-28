@@ -318,7 +318,39 @@ export async function saveLocationCSV() {
 
 export async function bulkUpdateCSVs(field, oldValue, newValue) {
     if (USE_LOCAL_DATA) return;
+    const { isOnline } = await import("../services/offline_sync.js");
     const userEmail = getRequiredEmail();
+
+    // Offline fallback: update all loaded year CSVs locally and enqueue for sync
+    if (!isOnline()) {
+        const years = (state.loadedYears && state.loadedYears.size > 0)
+            ? Array.from(state.loadedYears)
+            : [new Date().getFullYear()];
+        for (const year of years) {
+            try {
+                const text = await getCsvContent(`${year}.csv`);
+                if (!text) continue;
+                const parsed = Papa.parse(text.trim(), { header: true, skipEmptyLines: true });
+                let modified = false;
+                parsed.data.forEach(row => {
+                    const actualField = field === 'category' ? 'Category' : 'Transaction Mode';
+                    if (row[actualField] === oldValue) {
+                        row[actualField] = newValue || '';
+                        modified = true;
+                    }
+                });
+                if (modified) {
+                    const normalized = parsed.data.map(normalizeRow).filter(r => r !== null);
+                    const fileRef = ref(state.storage, `${userEmail}/${year}.csv`);
+                    await uploadFile(fileRef, expensesToCSV(normalized));
+                }
+            } catch (e) {
+                console.error('Error offline bulk updating year:', year, e);
+            }
+        }
+        return;
+    }
+
     const storageRef = ref(state.storage, `${userEmail}/`);
     const res = await listAll(storageRef);
 
@@ -776,9 +808,9 @@ export function setupForm() {
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        // Block submissions if already submitting or if cloud sync is refreshing data
-        if (isFormSubmitting || state.cloudSyncInProgress) {
-            if (state.cloudSyncInProgress) toast('Please wait for cloud sync to complete...', 'error');
+        // Block duplicate double-submissions only; offline writes enqueue locally
+        // and online writes during background refresh queue cleanly inside uploadFile().
+        if (isFormSubmitting) {
             return;
         }
 

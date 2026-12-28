@@ -1406,6 +1406,12 @@ export function getDaySeparatorHTML(dateStr, dataset, totalCols = 7, selectedInd
 }
 
 export async function forceAppUpdate() {
+    // Refuse to wipe cache while offline so the cached app never breaks
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        toast('You are offline. Cannot update app right now.', 'warning');
+        return;
+    }
+
     showLoader('Refreshing app from server...');
     toast('Clearing cache & downloading latest version...', 'info');
 

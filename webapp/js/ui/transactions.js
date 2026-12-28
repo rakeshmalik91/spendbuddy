@@ -53,10 +53,6 @@ export function cancelInlineEdit() {
 }
 
 export async function saveInlineEdit(realIdx) {
-    if (state.cloudSyncInProgress) {
-        toast('Please wait for cloud sync to complete...', 'error');
-        return;
-    }
     const targetTxn = state.expenses[realIdx];
     if (!targetTxn) return;
 

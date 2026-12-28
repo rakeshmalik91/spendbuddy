@@ -187,7 +187,7 @@
     <link rel="stylesheet" href="css/components/modals.css?v=14">
     <link rel="stylesheet" href="css/views/settings.css?v=7">
     <link rel="stylesheet" href="css/layout/responsive.css?v=51">
-    <link rel="stylesheet" href="css/components/toasts.css?v=22">
+    <link rel="stylesheet" href="css/components/toasts.css?v=23">
     <link rel="stylesheet" href="css/base/animations.css?v=5">
 
     <!-- ═══════════ LOGIN OVERLAY ═══════════ -->
@@ -2159,6 +2159,9 @@
 
     <!-- ═══════════ TOAST ═══════════ -->
     <div class="toast-container" id="toast-container">
+        <div id="offline-badge" class="offline-badge hidden" title="You are offline. Changes are saved locally and will sync automatically when back online.">
+            <span>📡</span><span>Offline</span>
+        </div>
         <div id="sync-indicator" class="sync-indicator hidden">
             <div class="sync-spinner"></div>
         </div>
@@ -2696,7 +2699,7 @@
             }, { passive: true });
         })();
     </script>
-    <script type="module" src="app.js?v=435"></script>
+    <script type="module" src="app.js?v=437"></script>
 
     <script>
         // Keep the mobile footer outside view containers so iOS Safari can

@@ -27,7 +27,8 @@ Before modifying existing subsystems or troubleshooting regressions, consult the
 | **Amount Math Expressions** | [expression-as-amount.md](../docs/architecture/expression-as-amount.md) | Preserve `evaluateExpression()` syntax, regex validation, and CSV `expression` column persistence. |
 | **Google Drive Periodic Backup** | [google-drive-backup.md](../docs/architecture/google-drive-backup.md) | Preserve launch-time non-blocking trigger, GIS Web OAuth, retention cleanup preserving 3 latest backups. |
 | **Custom Keyword Mappings** | [keyword-mappings.md](../docs/architecture/keyword-mappings.md) | Preserve Priority-0 override engine, emoji stripping on save, entity CRUD synchronization, and batch rule execution. |
-| **Login, Auth & Offline Caching** | [login-and-caching.md](../docs/architecture/login-and-caching.md) | Preserve zero-wait optimistic login, client-side AES-GCM encryption, IndexedDB caching, and Android WebView ETag revalidation. |
+| **Login, Auth & Offline Caching** | [login-and-caching.md](../docs/architecture/login-and-caching.md) | Preserve zero-wait optimistic login, client-side AES-GCM encryption, IndexedDB caching, and Android WebView cache-first boot. |
+| **Offline Mode & 3-Way Merge Sync** | [offline-mode-and-sync.md](../docs/architecture/offline-mode-and-sync.md) | Preserve full CDN+site caching, offline queue & badge, connectivity-guarded refresh, and 3-way merge across all CSV/JSON files. |
 | **SMS & Email Inbox Analysis** | [sms-email-analysis.md](../docs/architecture/sms-email-analysis.md) | Preserve ML Kit NLP parsing, promotional discount exclusions, fuzzy deduplication, and cross-source enrichment. |
 | **Scheduled Transactions** | [scheduled-transactions.md](../docs/architecture/scheduled-transactions.md) | Preserve `__SCHEDULER_` prefix, silent addition (single txn in last 3 days), modal approval (multiple / >3 days), and ETag rollback. |
 

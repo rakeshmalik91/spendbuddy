@@ -2,7 +2,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { initAuth, getUserEmail, loginUser, signupUser, logoutUser, deleteUserAccount, sendResetEmail, verifyPassword, sendUserEmailVerification } from "../services/auth.js";
 import { getStorage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { setupSort, setupFilters } from "../ui/filters.js";
-import { loadMetadata, loadAllCSVs, loadScheduledCSV, syncCloudDataInBackground, startBackgroundRefresh, loadLocationsCsv } from "../services/storage.js";
+import { loadMetadata, loadAllCSVs, loadScheduledCSV, syncCloudDataInBackground, startBackgroundRefresh, loadLocationsCsv, flushPendingOfflineUploads, forceReleaseSyncLock } from "../services/storage.js";
+import { updateOfflineBadge } from "../services/offline_sync.js";
 import { state } from "./state.js";
 import { toast, validatePasswordStrength } from "../utils/helpers.js";
 import { setupForm } from "../ui/form.js";
@@ -186,6 +187,25 @@ export const initApp = async () => {
     // Pre-populate SMS/email pending transactions from JS-side cache immediately,
     // before Android finishes its background scan and calls receiveSmsTransactions.
     initSmsFromCache();
+
+    // Initialize offline badge and reconnect auto-sync listeners
+    updateOfflineBadge();
+    if (typeof window !== 'undefined' && !window._offlineSyncListenersAttached) {
+        window._offlineSyncListenersAttached = true;
+        window.addEventListener('offline', () => {
+            forceReleaseSyncLock();
+            updateOfflineBadge();
+        });
+        window.addEventListener('online', async () => {
+            updateOfflineBadge();
+            try {
+                await flushPendingOfflineUploads();
+            } catch (e) {
+                console.warn('[OfflineSync] Reconnect flush failed:', e);
+            }
+            syncCloudDataInBackground();
+        });
+    }
 
     hideLoader();
     if (window.Android && window.Android.onWebAppReady) {

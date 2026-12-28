@@ -70,7 +70,7 @@ Bugs:
 - [x] settings > about missing for mobile
 
 Features:
-- [ ] to have Ability to add/update/delete/restore txn offline (only for android app)
+- [x] to have Ability to add/update/delete/restore txn offline (only for android app)
   - website needs to be cached for full offline use. should never logically redirect to offline page unless it is installed in offline or cache is manually cleared
   - any offline txn activity etc should be stored in local as diff, so that when app is online, etag doesnt reject local change or replace remote change
   - no need to support anything other than txn and scheduled txn for offline use. show error toast on update.

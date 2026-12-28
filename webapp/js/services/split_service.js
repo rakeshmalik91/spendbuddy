@@ -1,8 +1,8 @@
 import { state } from "../core/state.js";
-import { getCsvContent } from "./storage.js";
+import { getCsvContent, uploadFile } from "./storage.js";
 import { getRequiredEmail } from "./auth.js";
 import { USE_LOCAL_DATA } from "../../config.js";
-import { ref, uploadString } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+import { ref } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { evaluateExpression } from "../ui/form.js";
 
 /**
@@ -73,7 +73,7 @@ export async function saveSplitBills() {
         };
 
         const fileRef = ref(state.storage, `${userEmail}/split_bills.json`);
-        await uploadString(fileRef, JSON.stringify(payload, null, 2));
+        await uploadFile(fileRef, JSON.stringify(payload, null, 2));
     } catch (err) {
         console.error('Failed to sync split_bills.json to cloud:', err);
         throw err;
