@@ -198,7 +198,10 @@ In **Settings > Scheduled Transactions** (`#scheduled-table`), schedules are pre
   `Category | Type | Mode | Note | Amount | Freq | Next Run | Last Run | Actions`
   - `Type`: Displayed using standard badges (`.badge-txn-type.type-{expense|income|investment|transfer|refund}`).
   - `Mode`: Displayed inside a styled pill (`.mode-cell`).
-  - `Actions`: Includes Enable/Disable toggle (`▶️`/`⏸️`), Quick Edit (`⚡`), Full Edit (`✏️`), and Delete (`🗑️`).
+  - `Actions`: Includes View Created Transactions (`🔍`, desktop & mobile menu), Enable/Disable toggle (`▶️`/`⏸️`), Quick Edit (`⚡`), Full Edit (`✏️`), and Delete (`🗑️`).
+- **Find Created Transactions**: Clicking `🔍` (or **View Created Transactions** on mobile) sets `state.filterScheduleId`, switches the time filter to **All Time**, opens the Transactions view with a dismissible `#schedule-filter-banner`, and filters rows using `getScheduleIdFromTxnId(e.txnId) === scheduleId`.
+- **Signed Amount & Type Preservation**: Both `editScheduledTransaction(idx)` and inline quick-edit (`getScheduledEditAmountStr(st)`) display negative amounts for `Refund`/`Income`/negative schedules and sync `#input-transaction-type` / `#txntype-chips` so editing never flips a Refund into an Expense.
+- **CSV Schema**: `scheduled_transaction.csv` includes all 23 named header columns ending with `,Deleted`.
 - **Mobile Responsive Layout (`<= 860px`)**:
   - In [`responsive.css`](../../webapp/css/layout/responsive.css), table cells for `Type`, `Mode`, and `Last Run` are hidden (`display: none !important`).
   - `Type` and `Mode` badges are rendered inside the `Note` card area (`.badges-wrapper.hide-on-desktop`) to keep the mobile 3-row grid geometry intact.

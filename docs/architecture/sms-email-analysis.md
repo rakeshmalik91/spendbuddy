@@ -195,8 +195,8 @@ flowchart TD
 
 ### 3.6 Approval Workflows
 - **Dashboard Quick Add**: 1-click approvals for immediate logging.
-- **Add Entry Suggestion Cards**: Tapping a suggestion card autofills the form with merchant, note, amount, inferred category, and payment mode.
-- **Pending SMS Modal**: Card-based overlay for batch review.
+- **Add Entry Suggestion Cards**: Tapping a suggestion card autofills the form with merchant, note, amount, inferred category, and payment mode. When `txn.body` is present, a compact `📄` toggle button (`.btn-preview-suggestion`) reveals the original message inline without cluttering the card or triggering form autofill.
+- **Pending SMS Modal**: Card-based overlay for batch review, including a collapsed-by-default `<details class="suggestion-raw-details">` (`📄 Original message`) preview when `txn.body` is present.
 
 
 ---
