@@ -8,7 +8,7 @@ export async function loadActivityHistory(force = false) {
  if (state.activityLoaded && !force) return state.activityHistory || [];
  const load = (async () => {
   const content = await getCsvContent(FILE, force);
-  if (!content) return [];
+  if (!content) return null;
   const data = JSON.parse(content);
   return Array.isArray(data) ? data : (Array.isArray(data.activities) ? data.activities : []);
  })();
@@ -18,6 +18,14 @@ export async function loadActivityHistory(force = false) {
  });
  try {
   const history = await Promise.race([load, timeout]);
+  // Preserve already-loaded history if a forced cloud fetch returns empty (e.g. offline/timeout fallback).
+  if (history === null) {
+   if (!state.activityLoaded) {
+    state.activityHistory = [];
+    state.activityLoaded = true;
+   }
+   return state.activityHistory || [];
+  }
   state.activityHistory = history;
   state.activityLoaded = true;
   return history;

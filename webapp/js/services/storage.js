@@ -282,6 +282,7 @@ function applyFileContentToState(filename, content) {
         try {
             const data = JSON.parse(content);
             state.activityHistory = Array.isArray(data) ? data : (Array.isArray(data.activities) ? data.activities : []);
+            state.activityLoaded = true;
             return true;
         } catch (e) { return false; }
     }
@@ -1037,7 +1038,7 @@ export async function syncCloudDataInBackground(specificFiles = null) {
 
         let filesToSync = specificFiles;
         if (!filesToSync) {
-            filesToSync = ['metadata.csv', 'scheduled_transaction.csv', 'user_settings.json', 'location.csv'];
+            filesToSync = ['metadata.csv', 'scheduled_transaction.csv', 'user_settings.json', 'location.csv', 'activity_history.json'];
             
             if (state.loadedYears && state.loadedYears.size > 0) {
                 for (const year of state.loadedYears) {

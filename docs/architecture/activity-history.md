@@ -53,6 +53,12 @@ An activity entry has this shape (optional fields depend on the event):
 
 `state.activityHistory` is the in-memory newest-first list; `state.activityLoaded` tracks initial loading.
 
+To prevent stale already-loaded views:
+- `syncCloudDataInBackground()` includes `activity_history.json` in its default `filesToSync` list (skipping download when `md5Hash` is unchanged) and sets `state.activityLoaded = true` when applying synced content.
+- Opening the Activity view (`switchView('activity')` in `ui/navigation.js`) always triggers `syncCloudDataInBackground(['activity_history.json'])` without waiting for the 5-minute navigation cooldown.
+- `renderAll()` invokes the synchronous `renderActivityHistoryList()` helper when `#view-activity` is active and `state.activityLoaded` is `true`, updating the list live without flashing a loading spinner.
+- `loadActivityHistory(true)` preserves already-loaded history if a forced cloud fetch returns empty (e.g., offline or timeout fallback).
+
 ### Storage
 
 The canonical cloud object is:
