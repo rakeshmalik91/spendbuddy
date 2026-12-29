@@ -64,7 +64,7 @@ flowchart TD
 1. **Step 1 (Expenses)**: Collects all non-refund expenses into primary groups.
 2. **Step 2 (ID Matching)**: Scans all refund transactions sharing a `txnId` with `group.main`. Sums `totalRefunded` and calculates:
    $$\text{netAmount} = \max(0, \text{originalAmount} - \text{totalRefunded})$$
-3. **Step 3 (Heuristic Fallback)**: Unlinked refunds are auto-matched to expenses with exact opposite amounts ($|\text{expense}| = |\text{refund}|$) within a 7-day window ($0 \le \text{diffDays} \le 7$).
+3. **Step 3 (Heuristic Fallback)**: Only refunds that have **no** explicit `txnId` link to any expense in `allTransactions` are auto-matched to expenses with exact opposite amounts ($|\text{expense}| = |\text{refund}|$) within a 7-day window ($0 \le \text{diffDays} \le 7$). Explicitly linked refunds whose original expense is outside the active filtered view remain standalone with `linkedExpenses` populated.
 
 ### 2.1 Settings Flag: `mergeRefunds` (`#toggle-merge-refunds`)
 - **Settings Toggle**: Controlled via `Settings -> Visibility Preferences -> Refund Merging -> Merge Refunds with Expenses` (`#toggle-merge-refunds`).
@@ -179,3 +179,16 @@ flowchart TD
    - **Modal**: Verify searching, checking/unchecking candidates, live summary calculation, and multi-year CSV saving.
 3. **Cache Bursting**:
    - Increment CSS/JS version parameters in `webapp/index.html` whenever updating refund modal or table sub-row styles.
+
+
+---
+
+## 7. Activity History Integration
+
+Refund operations are recorded as transaction events:
+
+- **Generate Refund (`generateRefund`)**: after the year CSV save succeeds, records `added` with `type: "txn"` and source `Refund Action`.
+- **Link / unlink existing transactions**: after all modified year CSVs save, records `updated` for each transaction whose `txnId` changed. The `changes` array stores the old and new `txnId`.
+- **Delete a refund or linked refund group**: uses the standard single/bulk transaction deletion path, producing one `deleted` event per deleted row with a snapshot.
+
+The relationship is represented by pipe-separated transaction IDs; there is no separate `refund_linked` action. See [Activity History](activity-history.md) for supported diff fields and persistence ordering.

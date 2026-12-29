@@ -2,7 +2,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { initAuth, getUserEmail, loginUser, signupUser, logoutUser, deleteUserAccount, sendResetEmail, verifyPassword, sendUserEmailVerification } from "../services/auth.js";
 import { getStorage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { setupSort, setupFilters } from "../ui/filters.js";
-import { loadMetadata, loadAllCSVs, loadScheduledCSV, syncCloudDataInBackground, startBackgroundRefresh, loadLocationsCsv } from "../services/storage.js";
+import { loadMetadata, loadAllCSVs, loadScheduledCSV, syncCloudDataInBackground, startBackgroundRefresh, loadLocationsCsv, flushPendingOfflineUploads, forceReleaseSyncLock } from "../services/storage.js";
+import { updateOfflineBadge, isOnline } from "../services/offline_sync.js";
 import { state } from "./state.js";
 import { toast, validatePasswordStrength } from "../utils/helpers.js";
 import { setupForm } from "../ui/form.js";
@@ -187,17 +188,34 @@ export const initApp = async () => {
     // before Android finishes its background scan and calls receiveSmsTransactions.
     initSmsFromCache();
 
-    try {
-        const { loadGmailCredentialsFromCloud } = await import('../services/gmail.js');
-        await loadGmailCredentialsFromCloud();
-    } catch (e) {
-        console.error("Failed to load Gmail credentials from cloud on boot:", e);
+    // Initialize offline badge and reconnect auto-sync listeners
+    updateOfflineBadge();
+    if (typeof window !== 'undefined' && !window._offlineSyncListenersAttached) {
+        window._offlineSyncListenersAttached = true;
+        window.addEventListener('offline', () => {
+            forceReleaseSyncLock();
+            updateOfflineBadge();
+        });
+        window.addEventListener('online', async () => {
+            updateOfflineBadge();
+            try {
+                await flushPendingOfflineUploads();
+            } catch (e) {
+                console.warn('[OfflineSync] Reconnect flush failed:', e);
+            }
+            syncCloudDataInBackground();
+        });
     }
 
     hideLoader();
     if (window.Android && window.Android.onWebAppReady) {
         window.Android.onWebAppReady();
     }
+
+    // Load Gmail credentials non-blocking in the background after initial cache render
+    import('../services/gmail.js').then(m => m.loadGmailCredentialsFromCloud()).catch(e => {
+        console.error("Failed to load Gmail credentials from cloud on boot:", e);
+    });
 
     // Sync fresh data from cloud in the background
     // (initial load used local cache for instant startup)
@@ -207,10 +225,12 @@ export const initApp = async () => {
     // Schedule a background refresh every 5 minutes
     startBackgroundRefresh();
 
-    // Check and trigger periodic Google Drive auto-backup if due
-    import('../services/google_drive.js').then(m => m.checkAndTriggerAutoBackup()).catch(e => {
-        console.warn('Google Drive auto-backup check failed on boot:', e);
-    });
+    // Check and trigger periodic Google Drive auto-backup if due (only when online)
+    if (isOnline()) {
+        import('../services/google_drive.js').then(m => m.checkAndTriggerAutoBackup()).catch(e => {
+            console.warn('Google Drive auto-backup check failed on boot:', e);
+        });
+    }
 };
 
 function setupChartDefaults() {
@@ -394,10 +414,13 @@ function startAuthFlow() {
                     }
                 }
             } else {
-                if (optimisticLoadTriggered) {
+                // Never wipe localStorage or log out while offline (Firebase Auth can emit null
+                // if token refresh fails without network, which would destroy queued offline edits).
+                const nativeOffline = typeof window !== 'undefined' && window.Android && typeof window.Android.isOnline === 'function' && !window.Android.isOnline();
+                if (optimisticLoadTriggered && navigator.onLine !== false && !nativeOffline) {
                     clearExpmanStorage();
                     location.reload();
-                } else {
+                } else if (!optimisticLoadTriggered) {
                     overlay.style.display = 'flex';
                     hideLoader();
                     setupModal();

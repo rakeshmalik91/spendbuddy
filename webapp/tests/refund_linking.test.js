@@ -420,4 +420,49 @@ describe('openRefundLinkingModal UI behavior', () => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         expect(dropdown.classList.contains('show')).toBe(false);
     });
+
+    test('mergeRefundTransactions does not steal explicitly linked refund via 7-day amount heuristic', () => {
+        const octExpense = {
+            date: '2026-10-23',
+            amount: 588.00,
+            category: 'Shopping',
+            txnType: 'Expense',
+            txnMode: 'UPI',
+            note: 'Oct Purchase',
+            txnId: '__TXN_oct588'
+        };
+        const decUnrelatedExpense = {
+            date: '2026-12-19',
+            amount: 500.00,
+            category: 'Food',
+            txnType: 'Expense',
+            txnMode: 'UPI',
+            note: 'Unrelated Dec Expense',
+            txnId: ''
+        };
+        const decRefund = {
+            date: '2026-12-19',
+            amount: -500.00,
+            category: 'Shopping',
+            txnType: 'Refund',
+            txnMode: 'UPI',
+            note: 'Partial refund for Oct',
+            txnId: '__TXN_oct588'
+        };
+
+        // Viewing December only, while full pool includes October
+        const grouped = mergeRefundTransactions(
+            [decUnrelatedExpense, decRefund],
+            [octExpense, decUnrelatedExpense, decRefund]
+        );
+
+        expect(grouped.length).toBe(2);
+        const unrelatedGroup = grouped.find(g => g.main === decUnrelatedExpense);
+        expect(unrelatedGroup.refunds).toEqual([]);
+        expect(unrelatedGroup.netAmount).toBe(500.00);
+
+        const refundGroup = grouped.find(g => g.main === decRefund);
+        expect(refundGroup).toBeDefined();
+        expect(refundGroup.linkedExpenses).toEqual([octExpense]);
+    });
 });

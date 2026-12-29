@@ -38,7 +38,7 @@ public class CachedWebViewClient extends WebViewClient {
             localHost = new URL(AppConfig.LOCAL_WEB_URL).getHost();
         } catch (Exception ignored) {}
 
-        if (host.equals(SITE_HOST) || host.equals("www." + SITE_HOST) || host.equals(localHost) || host.equals("localhost") || host.equals("127.0.0.1") || host.startsWith("192.168.") || host.contains("google.com") || host.contains("gstatic.com") || host.contains("googleapis.com")) {
+        if (host.equals(SITE_HOST) || host.equals("www." + SITE_HOST) || host.equals("spendbuddy.firebaseapp.com") || host.equals(localHost) || host.equals("localhost") || host.equals("127.0.0.1") || host.startsWith("192.168.") || host.contains("google.com") || host.contains("gstatic.com") || host.contains("googleapis.com")) {
             return false; // Let WebView load it
         }
 
@@ -52,56 +52,62 @@ public class CachedWebViewClient extends WebViewClient {
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
         Uri url = request.getUrl();
         if (url == null) return null;
-        String urlString = url.toString();
 
         if (!request.getMethod().equals("GET")) return null;
 
         String host = url.getHost();
         if (host == null) return null;
 
-        // Only intercept requests for our specific website shell.
-        if (host.equals(SITE_HOST) || host.equals("www." + SITE_HOST)) {
-            String path = url.getPath();
-            String relativePath = (path != null) ? path.replaceAll("^/+", "") : "";
-            return serveFromCache(urlString, relativePath);
+        // Intercept main website shell AND static CDN dependencies required for offline boot
+        // (Firebase JS SDK modules, Google Fonts, Leaflet, JS CDNs).
+        // API/auth/storage endpoints (firebasestorage, identitytoolkit, googleapis) are never cached here.
+        if (isCacheableHost(host)) {
+            boolean isMainSite = isMainSiteHost(host);
+            return serveFromCache(url, isMainSite);
         }
 
         return null;
     }
 
-    private WebResourceResponse serveFromCache(String urlStr, String relativePath) {
-        String path = (relativePath.isEmpty() || relativePath.equals("/")) ? "index.html" : relativePath;
-        String cleanPath = path.split("\\?")[0];
-        boolean isMainHtml = cleanPath.equals("index.html") || cleanPath.isEmpty();
+    private boolean isMainSiteHost(String host) {
+        return host.equals(SITE_HOST) || host.equals("www." + SITE_HOST) || host.equals("spendbuddy.firebaseapp.com");
+    }
 
-        // Include query params in cache filename to respect cache-busters
-        String queryStr = "";
-        if (path.contains("?")) {
-            queryStr = "_" + path.substring(path.indexOf("?") + 1).replace("=", "_").replace("&", "_");
-        }
-        
-        int extIndex = cleanPath.lastIndexOf(".");
-        String safeFileName;
-        if (extIndex != -1) {
-            safeFileName = cleanPath.substring(0, extIndex).replace("/", "_") + queryStr + cleanPath.substring(extIndex);
-        } else {
-            safeFileName = cleanPath.replace("/", "_") + queryStr;
-        }
+    private boolean isCacheableHost(String host) {
+        if (isMainSiteHost(host)) return true;
+        return host.equals("www.gstatic.com")
+            || host.equals("fonts.googleapis.com")
+            || host.equals("fonts.gstatic.com")
+            || host.equals("unpkg.com")
+            || host.equals("cdn.jsdelivr.net");
+    }
 
+    private WebResourceResponse serveFromCache(Uri url, boolean isMainSite) {
+        String urlStr = url.toString();
+        String host = url.getHost() != null ? url.getHost() : "";
+        String path = url.getPath();
+        String relativePath = (path != null) ? path.replaceAll("^/+", "") : "";
+        String cleanPath = (relativePath.isEmpty() || relativePath.equals("/")) ? "index.html" : relativePath;
+        boolean isMainHtml = isMainSite && cleanPath.equals("index.html");
+
+        String safeFileName = SiteCache.toSafeFileName(host, cleanPath, url.getQuery(), isMainSite);
         byte[] bytes = siteCache.getOrFetch(urlStr, safeFileName, isMainHtml);
-        if (bytes != null) {
+        if (bytes != null && bytes.length > 0) {
             return createResponse(cleanPath, bytes);
         }
+        Log.w(TAG, "Cache miss (and network unavailable) for: " + urlStr + " (key=" + safeFileName + ")");
         return null;
     }
 
     private WebResourceResponse createResponse(String path, byte[] bytes) {
         String mimeType = siteCache.getMimeType(path);
-        String encoding = (mimeType.startsWith("text/") || mimeType.equals("application/javascript")) ? "UTF-8" : null;
+        String encoding = (mimeType.startsWith("text/") || mimeType.equals("application/javascript") || mimeType.equals("application/json")) ? "UTF-8" : null;
         
         Map<String, String> responseHeaders = new HashMap<>();
         responseHeaders.put("Access-Control-Allow-Origin", "*");
-        responseHeaders.put("Cache-Control", "no-cache");
+        responseHeaders.put("Cache-Control", "no-cache, no-store, must-revalidate");
+        responseHeaders.put("Pragma", "no-cache");
+        responseHeaders.put("Expires", "0");
         
         return new WebResourceResponse(
             mimeType,
@@ -117,6 +123,18 @@ public class CachedWebViewClient extends WebViewClient {
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
         super.onReceivedError(view, request, error);
         if (request != null && request.isForMainFrame()) {
+            // Never show the offline error page if a cached copy of index.html exists on disk.
+            byte[] cachedHtml = siteCache.getCachedBytes("index.html");
+            if (cachedHtml != null && cachedHtml.length > 0) {
+                try {
+                    Log.d(TAG, "Main frame network error; serving cached index.html from SiteCache.");
+                    String html = new String(cachedHtml, "UTF-8");
+                    view.loadDataWithBaseURL(AppConfig.WEB_URL + "/", html, "text/html", "UTF-8", null);
+                    return;
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to load cached index.html fallback", e);
+                }
+            }
             String offlineHtml = "<!DOCTYPE html>\n" +
                 "<html lang=\"en\">\n" +
                 "<head>\n" +
@@ -191,6 +209,10 @@ public class CachedWebViewClient extends WebViewClient {
     @Override
     public void onPageFinished(WebView view, String url) {
         super.onPageFinished(view, url);
+        // Ensure a temporary LOAD_NO_CACHE from forceFullRefresh() never persists across future launches
+        if (view != null && view.getSettings() != null) {
+            view.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+        }
         if (AppConfig.WIPE_CACHE_ON_STARTUP) {
             view.evaluateJavascript(
                 "try {" +
@@ -202,4 +224,3 @@ public class CachedWebViewClient extends WebViewClient {
         }
     }
 }
-

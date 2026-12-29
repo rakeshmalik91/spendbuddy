@@ -220,7 +220,14 @@ export function switchView(viewName, pushStateToHistory = true) {
             }
         }
     }
-    if (viewName === 'activity') import('./activity.js').then(m => m.renderActivityHistory());
+    if (viewName === 'activity') {
+        import('./activity.js').then(m => m.renderActivityHistory());
+        // Always check for newer remote activity_history.json when entering the view
+        // (uses a lightweight md5Hash check and skips download when unchanged).
+        if (typeof window.syncCloudDataInBackground === 'function') {
+            window.syncCloudDataInBackground(['activity_history.json']);
+        }
+    }
     if (viewName === 'split') {
         import('./split_tool.js').then(m => m.renderSplitTool());
     }

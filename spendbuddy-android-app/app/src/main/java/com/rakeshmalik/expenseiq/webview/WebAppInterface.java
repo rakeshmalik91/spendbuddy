@@ -28,6 +28,22 @@ public class WebAppInterface {
     }
 
     @JavascriptInterface
+    public void forceFullRefresh() {
+        Log.d("WebAppInterface", "forceFullRefresh called from Javascript");
+        mainActivity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                mainActivity.forceFullRefresh();
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public boolean isOnline() {
+        return mainActivity.isNetworkAvailable();
+    }
+
+    @JavascriptInterface
     public void requestLocation() {
         mainActivity.runOnUiThread(new Runnable() {
             @Override

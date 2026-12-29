@@ -69,12 +69,34 @@ export function mergeRefundTransactions(transactions, allTransactions = null) {
     }
 
     // Step 3: Fallback auto-matching for unlinked refunds within transactions
+    const poolExpenses = pool.filter(e => e && !isRefundTxn(e));
     for (let i = 0; i < transactions.length; i++) {
         if (usedFilteredIndices.has(i)) continue;
         const t = transactions[i];
         if (!t) continue;
 
         if (isRefundTxn(t)) {
+            // If this refund is already explicitly linked to an expense in the full pool
+            // (e.g. an expense from an earlier month/filter), never steal it via 7-day amount heuristic
+            const linkedExpenses = [];
+            for (const exp of poolExpenses) {
+                if (hasMatchingTxnId(exp, t) && !linkedExpenses.includes(exp)) {
+                    linkedExpenses.push(exp);
+                }
+            }
+            if (linkedExpenses.length > 0) {
+                grouped.push({
+                    main: t,
+                    refunds: [],
+                    linkedExpenses: linkedExpenses,
+                    totalRefunded: 0,
+                    netAmount: Math.abs(t.amount),
+                    merged: null
+                });
+                usedFilteredIndices.add(i);
+                continue;
+            }
+
             let matchedGroup = null;
             let minDiff = 8;
             const d1 = new Date(t.date + 'T00:00:00').getTime();
@@ -108,21 +130,10 @@ export function mergeRefundTransactions(transactions, allTransactions = null) {
                 }
                 usedFilteredIndices.add(i);
             } else {
-                // Find any linked original expenses in pool for this refund
-                const poolExpenses = pool.filter(e => e && !isRefundTxn(e));
-                const linkedExpenses = [];
-                for (const exp of poolExpenses) {
-                    if (hasMatchingTxnId(exp, t)) {
-                        if (!linkedExpenses.includes(exp)) {
-                            linkedExpenses.push(exp);
-                        }
-                    }
-                }
-
                 grouped.push({
                     main: t,
                     refunds: [],
-                    linkedExpenses: linkedExpenses,
+                    linkedExpenses: [],
                     totalRefunded: 0,
                     netAmount: Math.abs(t.amount),
                     merged: null
@@ -214,9 +225,10 @@ export function renderRefundCollapsibleSubrow(prefix, realIdx, refunds = [], tot
             <div class="row-actions action-dropdown-wrap" style="margin-left: 8px;">
                 <button class="row-btn action-dropdown-btn" onclick="toggleActionDropdown(event, '${subDropdownKey}')" title="Actions">⋮</button>
                 <div class="action-dropdown-menu" id="action-dropdown-${subDropdownKey}">
+                    ${prefix !== 'dash-row' ? `
                     <button class="action-dropdown-item action-quick-edit show-on-ipad" onclick="startInlineEdit(${itemRealIdx}); closeAllActionDropdowns();">
                         <span class="action-icon">⚡</span> Quick Edit
-                    </button>
+                    </button>` : ''}
                     <button class="action-dropdown-item" onclick="openRefundLinkingModal(${itemRealIdx}); closeAllActionDropdowns();">
                         <span class="action-icon">🔗</span> ${isItemRefund ? 'Link Original Expense' : 'Link Refunds'}
                     </button>
@@ -264,7 +276,7 @@ export function renderRefundCollapsibleSubrow(prefix, realIdx, refunds = [], tot
         }
 
         return `
-        <div class="refund-item-card ${isItemInlineEdit ? 'quick-editing' : ''}" data-real-idx="${itemRealIdx}" ondblclick="if (window.innerWidth > 860 && !event.target.closest('input, select, button, a, .action-dropdown-wrap')) startInlineEdit(${itemRealIdx});">
+        <div class="refund-item-card ${isItemInlineEdit ? 'quick-editing' : ''}" data-real-idx="${itemRealIdx}"${prefix !== 'dash-row' ? ` ondblclick="if (window.innerWidth > 860 && !event.target.closest('input, select, button, a, .action-dropdown-wrap')) startInlineEdit(${itemRealIdx});"` : ''}>
             <div class="refund-item-left">
                 ${itemLeftHtml}
             </div>

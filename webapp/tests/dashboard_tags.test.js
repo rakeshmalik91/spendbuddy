@@ -260,6 +260,29 @@ describe('Dashboard Transaction Tags', () => {
             // Total net expense for September should be 25000 + 1200 - 500 = 25,700.00
             expect(monthTotalCell.textContent).toContain('25,700.00');
         });
+
+        it('should not render Quick Edit in dashboard row context menu', () => {
+            const txns = [
+                {
+                    date: '2026-09-13',
+                    category: 'Groceries',
+                    amount: 450,
+                    txnType: 'Expense',
+                    txnMode: 'UPI',
+                    note: 'Supermarket',
+                    source: 'HDFC Bank'
+                }
+            ];
+            state.expenses = [...txns];
+            timeFilter.getGlobalFilteredExpenses.mockReturnValue(txns);
+
+            renderRecentTransactions();
+
+            const tbody = document.getElementById('recent-tbody');
+            expect(tbody.innerHTML).not.toContain('Quick Edit');
+            expect(tbody.innerHTML).not.toContain('startInlineEdit');
+            expect(tbody.innerHTML).toContain('editEntry(0)');
+        });
     });
 
     describe('renderSelectedDayTransactions', () => {
@@ -349,6 +372,32 @@ describe('Dashboard Transaction Tags', () => {
 
             expect(subrowHtml).toContain('badge-tag');
             expect(subrowHtml).toContain('🏷️ ReturnRefund');
+        });
+
+        it('should not render Quick Edit in dashboard subrow context menu, but keep it for transactions', () => {
+            const mainExpense = {
+                date: '2026-09-10',
+                category: 'Shopping',
+                amount: 1200,
+                txnType: 'Expense',
+                txnMode: 'UPI'
+            };
+            const refundItem = {
+                date: '2026-09-12',
+                category: 'Shopping',
+                amount: -300,
+                txnType: 'Refund',
+                txnMode: 'UPI',
+                note: 'Return item'
+            };
+            state.expenses = [mainExpense, refundItem];
+
+            const dashboardSubrowHtml = renderRefundCollapsibleSubrow('dash-row', 0, [refundItem], 300, 900, 6);
+            expect(dashboardSubrowHtml).not.toContain('Quick Edit');
+            expect(dashboardSubrowHtml).not.toContain('startInlineEdit');
+
+            const transactionsSubrowHtml = renderRefundCollapsibleSubrow('txn-row', 0, [refundItem], 300, 900, 6);
+            expect(transactionsSubrowHtml).toContain('Quick Edit');
         });
     });
 });

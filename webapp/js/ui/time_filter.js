@@ -3,6 +3,7 @@ import { renderAll } from "./render_all.js";
 import { state } from "../core/state.js";
 import { loadHistoricalData, fetchYearCSVIfNeeded } from "../services/storage.js";
 import { renderCalendar } from "./form_dropdowns.js";
+import { toast } from "../utils/helpers.js";
 
 /* ══════════════ GLOBAL TIME FILTER ══════════════ */
 
@@ -113,11 +114,11 @@ export function setupTimeFilter() {
             const start = $('#custom-time-start').value;
             const end = $('#custom-time-end').value;
             if (!start || !end) {
-                alert('Please select both start and end dates.');
+                toast('Please select both start and end dates.', 'warning');
                 return;
             }
             if (start > end) {
-                alert('Start date cannot be after end date.');
+                toast('Start date cannot be after end date.', 'warning');
                 return;
             }
             

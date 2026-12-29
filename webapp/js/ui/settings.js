@@ -795,17 +795,31 @@ export function renderSettings() {
             const selectedDays = [30, 60, 90].includes(Number(trashRetention.value)) ? Number(trashRetention.value) : 90;
             trashRetention.value = String(selectedDays);
             localStorage.setItem('expman_trash_retention_days', String(selectedDays));
-            try { const removed = await cleanupExpiredTrash(); toast(removed ? `Permanently removed ${removed} expired transaction(s) and old activity history` : 'Data retention updated', 'success'); }
+            try { const removed = await cleanupExpiredTrash(); toast(removed ? `Permanently removed ${removed} expired item(s) and old activity history` : 'Data retention updated', 'success'); }
             catch (error) { console.error('Data cleanup failed:', error); toast('Retention saved, but cleanup failed', 'error'); }
         };
     }
     const cleanupButton = $('#btn-cleanup-trash-now');
-    if (cleanupButton) cleanupButton.onclick = async () => {
-        if (!window.confirm('Permanently delete transactions and activity history older than the selected retention period?')) return;
-        cleanupButton.disabled = true;
-        try { const removed = await cleanupExpiredTrash(); toast(`Cleanup complete: ${removed} expired transaction(s) removed along with old activity history`, 'success'); }
-        catch (error) { console.error(error); toast('Trash cleanup failed', 'error'); }
-        finally { cleanupButton.disabled = false; }
+    if (cleanupButton) cleanupButton.onclick = () => {
+        openModal({
+            title: 'Clean Up Expired Data?',
+            message: 'Permanently delete expired transactions, split bills, and activity history older than the selected retention period?',
+            confirmLabel: 'Clean Up',
+            confirmClass: 'btn-danger',
+            onConfirm: async () => {
+                cleanupButton.disabled = true;
+                try {
+                    const removed = await cleanupExpiredTrash();
+                    toast(`Cleanup complete: ${removed} expired item(s) removed along with old activity history`, 'success');
+                } catch (error) {
+                    console.error(error);
+                    toast('Trash cleanup failed', 'error');
+                    return false;
+                } finally {
+                    cleanupButton.disabled = false;
+                }
+            }
+        });
     };
 }
 
@@ -1405,7 +1419,46 @@ export function getDaySeparatorHTML(dateStr, dataset, totalCols = 7, selectedInd
     </tr>`;
 }
 
+export async function forceAppUpdate() {
+    // Refuse to wipe cache while offline so the cached app never breaks.
+    // Check both browser navigator.onLine and native Android ConnectivityManager.
+    const nativeOffline = typeof window !== 'undefined' && window.Android && typeof window.Android.isOnline === 'function' && !window.Android.isOnline();
+    if ((typeof navigator !== 'undefined' && navigator.onLine === false) || nativeOffline) {
+        hideLoader();
+        toast('You are offline. Cannot update app right now.', 'warning');
+        return false;
+    }
+
+    showLoader('Refreshing app from server...');
+    toast('Clearing cache & downloading latest version...', 'info');
+
+    // Android WebView path: wipe SiteCache + Chromium cache and reload from server
+    if (typeof window !== 'undefined' && window.Android && typeof window.Android.forceFullRefresh === 'function') {
+        window.Android.forceFullRefresh();
+        return true;
+    }
+
+    // Browser path: clear Cache Storage & service workers, then force a cache-bypassing reload
+    try {
+        if (typeof caches !== 'undefined' && caches.keys) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map(k => caches.delete(k)));
+        }
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker?.getRegistrations) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(r => r.unregister()));
+        }
+    } catch (e) {
+        console.warn('Could not fully clear browser caches before refresh:', e);
+    }
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('_refresh', Date.now().toString());
+    window.location.replace(url.toString());
+}
+
 if (typeof window !== 'undefined') {
+    window.forceAppUpdate = forceAppUpdate;
     window.toggleDateSort = function() {
         if (state.sortCol === 'date') {
             state.sortAsc = !state.sortAsc;

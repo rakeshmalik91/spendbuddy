@@ -11,6 +11,7 @@ import { encryptData, decryptData } from "../utils/crypto.js";
 import { storeFileHash, verifyFileHashBeforeUpload } from "./etag_manager.js";
 import { applyUserSettings } from "./user_settings.js";
 import { isWithinLast3Days, showScheduledApprovalModal, executeScheduledCommit, isScheduledModalOpen } from "../ui/scheduled_approval.js";
+import { isOnline, isNetworkError, getPendingOfflineFiles, markFilePending, clearFilePending, hasPendingOfflineChanges, saveBaseSnapshot, getBaseSnapshot, mergeFileContent, updateOfflineBadge } from "./offline_sync.js";
 
 /* ══════════════ CSV I/O ══════════════ */
 
@@ -48,80 +49,33 @@ export async function getCsvContent(filename, forceNetwork = false) {
         return res.ok ? await res.text() : '';
     }
 
-    // On Android, try reading from local cache first (unless forcing network)
+    // Try reading from local cache first (unless forcing network) for instant offline-first startup.
+    // Cloud freshness and ETag hashes are refreshed asynchronously by syncCloudDataInBackground().
     if (!forceNetwork) {
-        if (window.Android && window.Android.readLocalCsv) {
-            try {
-                const cached = window.Android.readLocalCsv(filename);
-                if (cached && cached.trim().length > 0) {
-                    const cachedHash = localStorage.getItem(`expman_hash_${filename}`);
-                    // A cached hash can itself be stale (another device may have written
-                    // since this cache was populated). Ask Firebase for current metadata
-                    // before trusting cached transaction data as the base for a later write.
-                    const cloudContent = await getCsvContentFromCloud(filename, cachedHash || null);
-                    if (cloudContent === "NOT_MODIFIED") {
-                        state.fileHashes[filePath] = cachedHash;
-                    } else if (cloudContent) {
-                        const cloudHash = state.fileHashes[filePath] || '';
-                        saveToLocalCache(filename, cloudContent, cloudHash);
-                        return cloudContent;
-                    } else if (!cachedHash) {
-                        throw new Error(`Cannot verify cached ${filename} against cloud`);
-                    } else {
-                        // Cloud metadata/download unavailable: don't silently trust stale cache.
-                        throw new Error(`Cannot refresh cached ${filename} from cloud`);
-                    }
-                    let content = cached;
-                    if (content.startsWith("ENC:")) {
-                        if (!state.encryptionKey) throw new Error("Encryption key required");
-                        content = await decryptData(state.encryptionKey, content);
-                    }
-                    return content;
-                }
-            } catch (e) {
-                if (e.message === "Encryption key required") throw e;
-                console.warn(`Android local cache miss for ${filename}`, e);
+        const cached = (window.Android && window.Android.readLocalCsv)
+            ? (() => { try { return window.Android.readLocalCsv(filename); } catch (_) { return null; } })()
+            : (() => { try { return localStorage.getItem(`expman_cache_${filename}`); } catch (_) { return null; } })();
+
+        if (cached && cached.trim().length > 0) {
+            const cachedHash = localStorage.getItem(`expman_hash_${filename}`);
+            if (cachedHash) {
+                state.fileHashes[filePath] = cachedHash;
             }
-        } else {
-            // Web fallback cache
-            try {
-                const cached = localStorage.getItem(`expman_cache_${filename}`);
-                if (cached && cached.trim().length > 0) {
-                    const cachedHash = localStorage.getItem(`expman_hash_${filename}`);
-                    // A cached hash can itself be stale (another device may have written
-                    // since this cache was populated). Ask Firebase for current metadata
-                    // before trusting cached transaction data as the base for a later write.
-                    const cloudContent = await getCsvContentFromCloud(filename, cachedHash || null);
-                    if (cloudContent === "NOT_MODIFIED") {
-                        state.fileHashes[filePath] = cachedHash;
-                    } else if (cloudContent) {
-                        const cloudHash = state.fileHashes[filePath] || '';
-                        saveToLocalCache(filename, cloudContent, cloudHash);
-                        return cloudContent;
-                    } else if (!cachedHash) {
-                        throw new Error(`Cannot verify cached ${filename} against cloud`);
-                    } else {
-                        // Cloud metadata/download unavailable: don't silently trust stale cache.
-                        throw new Error(`Cannot refresh cached ${filename} from cloud`);
-                    }
-                    let content = cached;
-                    if (content.startsWith("ENC:")) {
-                        if (!state.encryptionKey) throw new Error("Encryption key required");
-                        content = await decryptData(state.encryptionKey, content);
-                    }
-                    return content;
-                }
-            } catch (e) {
-                if (e.message === "Encryption key required") throw e;
+            let content = cached;
+            if (content.startsWith("ENC:")) {
+                if (!state.encryptionKey) throw new Error("Encryption key required");
+                content = await decryptData(state.encryptionKey, content);
             }
+            return content;
         }
     }
 
-    // Cache miss or forceNetwork: fetch from cloud and save to Android cache
+    // Cache miss or forceNetwork: fetch from cloud and save to local cache + base snapshot
     const content = await getCsvContentFromCloud(filename);
     if (content && content !== "NOT_MODIFIED") {
         const hashToSave = state.fileHashes[filePath] || '';
         saveToLocalCache(filename, content, hashToSave);
+        saveBaseSnapshot(filename, content);
     }
     return content === "NOT_MODIFIED" ? '' : content;
 }
@@ -136,6 +90,7 @@ async function getCsvContentFromCloud(filename, knownHash = null) {
 
         // storeFileHash fetches the metadata and updates state.fileHashes[filePath] with the latest md5Hash
         // This causes 1 small network call (metadata only), but saves us from downloading the whole file
+        if (!isOnline()) return '';
         await storeFileHash(fileRef);
 
         // OPTIMIZATION: If the cloud hash exactly matches our locally cached hash, 
@@ -144,7 +99,10 @@ async function getCsvContentFromCloud(filename, knownHash = null) {
             return "NOT_MODIFIED";
         }
 
-        const bytes = await getBytes(fileRef);
+        const bytes = await Promise.race([
+            getBytes(fileRef),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 10000))
+        ]);
         const decoder = new TextDecoder('utf-8');
         let content = decoder.decode(bytes);
 
@@ -233,7 +191,7 @@ export async function loadBalanceCSV() {
 
 export async function saveScheduledCSV() {
     if (USE_LOCAL_DATA) return;
-    const header = 'ID,Disabled,Amount,Amount Expression,Currency,Category,Transaction Mode,Note,Frequency,Recur Month,Recur Day,Recur Weekday,Start Date,Last Run Date,Next Run Date,End Condition,End Date,Max Occurrences,Run Count,Transaction Type,Location,Tag';
+    const header = 'ID,Disabled,Amount,Amount Expression,Currency,Category,Transaction Mode,Note,Frequency,Recur Month,Recur Day,Recur Weekday,Start Date,Last Run Date,Next Run Date,End Condition,End Date,Max Occurrences,Run Count,Transaction Type,Location,Tag,Deleted';
     const rows = state.scheduledTransactions.map(e => {
         const expr = csvEscape(e.amountExpression || '');
         const weekdaysStr = (e.recur_weekdays && e.recur_weekdays.length > 0) ? e.recur_weekdays.join('|') : (!isNaN(e.recur_weekday) && e.recur_weekday !== null ? e.recur_weekday : '');
@@ -266,10 +224,99 @@ export async function saveBalanceCSV() {
 
 // Queue uploads per file path to prevent concurrent write collisions and ETag race conditions
 const fileUploadQueues = new Map();
+// Active background data-refresh promise; uploads wait for it before ETag verification
+// so writes triggered during startup/refresh don't hit stale-hash conflicts.
+let activeDataRefreshPromise = null;
+let activeDataRefreshCount = 0;
+let resolveActiveDataRefresh = null;
+
+/**
+ * Parses serialized file content (CSV or JSON) and applies it into in-memory state.
+ * Used after both background sync and 3-way conflict merges.
+ */
+function applyFileContentToState(filename, content) {
+    if (!content) return false;
+    if (filename.endsWith('.csv') && typeof Papa === 'undefined') return false;
+    if (filename.endsWith('.csv') && filename !== 'metadata.csv' && filename !== 'scheduled_transaction.csv' && filename !== 'balance.csv' && filename !== 'location.csv') {
+        const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
+        const rows = parsed.data.map(normalizeRow).filter(r => r !== null);
+        const year = parseInt(filename);
+        state.expenses = state.expenses.filter(e => parseInt((e.date || '').substring(0, 4)) !== year);
+        state.trash = (state.trash || []).filter(e => parseInt((e.date || '').substring(0, 4)) !== year)
+            .concat(rows.filter(r => r.deleted));
+        state.expenses = state.expenses.concat(rows.filter(r => !r.deleted));
+        return true;
+    } else if (filename === 'metadata.csv') {
+        const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
+        applyMetadataFromParsed(parsed.data);
+        return true;
+    } else if (filename === 'location.csv') {
+        const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
+        state.locationsConfig = parseLocationRows(parsed.data);
+        return true;
+    } else if (filename === 'scheduled_transaction.csv') {
+        const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
+        state.scheduledTransactions = parsed.data.map(parseScheduledRow).filter(r => !isNaN(r.amount));
+        return true;
+    } else if (filename === 'balance.csv') {
+        const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
+        state.balanceData = parsed.data.map(parseBalanceRow).filter(r => !isNaN(r.amount));
+        state.balanceData.sort((a, b) => b.date.localeCompare(a.date));
+        return true;
+    } else if (filename === 'user_settings.json') {
+        try {
+            const settings = JSON.parse(content);
+            return applyUserSettings(settings);
+        } catch (e) { return false; }
+    } else if (filename === 'split_bills.json') {
+        try {
+            const data = JSON.parse(content);
+            if (data && Array.isArray(data.bills)) state.splitBills = data.bills;
+            else if (Array.isArray(data)) state.splitBills = data;
+            if (data && Array.isArray(data.recentPeople)) state.splitRecentPeople = data.recentPeople;
+            localStorage.setItem('expman_split_bills', JSON.stringify(state.splitBills));
+            localStorage.setItem('expman_split_recent_people', JSON.stringify(state.splitRecentPeople));
+            return true;
+        } catch (e) { return false; }
+    } else if (filename === 'activity_history.json') {
+        try {
+            const data = JSON.parse(content);
+            state.activityHistory = Array.isArray(data) ? data : (Array.isArray(data.activities) ? data.activities : []);
+            state.activityLoaded = true;
+            return true;
+        } catch (e) { return false; }
+    }
+    return false;
+}
 
 export async function uploadFile(fileRef, content) {
     const filePath = fileRef.fullPath;
     const filename = fileRef.name;
+
+    // Always persist locally first so offline operations immediately survive app restarts
+    saveToLocalCache(filename, content);
+
+    // If offline, enqueue for automatic 3-way merge sync when connectivity returns
+    if (!isOnline()) {
+        markFilePending(filename);
+        return;
+    }
+
+    // Never upload plaintext to an encrypted account while the key is locked
+    if (state.encryptionEnabled && !state.encryptionKey) {
+        markFilePending(filename);
+        return;
+    }
+
+    // Wait for any in-flight background data refresh to finish updating ETags first
+    while (activeDataRefreshPromise) {
+        try {
+            await activeDataRefreshPromise;
+        } catch (_) {
+            // Proceed even if background refresh errored; ETag check below guards the write
+            break;
+        }
+    }
 
     // Chain this upload behind any in-flight upload for the same file path
     const prevUpload = fileUploadQueues.get(filePath) || Promise.resolve();
@@ -286,29 +333,64 @@ export async function uploadFile(fileRef, content) {
     }
 
     try {
-        await verifyFileHashBeforeUpload(fileRef);
+        let currentPlainContent = content;
+        const maxMergeAttempts = 3;
 
-        const cacheContent = content;
-        if (state.encryptionEnabled && state.encryptionKey) {
-            content = await encryptData(state.encryptionKey, content);
-        }
-        const uploadResult = await uploadString(fileRef, content);
+        for (let attempt = 0; attempt < maxMergeAttempts; attempt++) {
+            try {
+                await verifyFileHashBeforeUpload(fileRef);
 
-        // Cache only committed content. A rejected ETag write must never replace
-        // the last known-good cache with an upload that Firebase did not accept.
-        saveToLocalCache(filename, cacheContent);
+                let payload = currentPlainContent;
+                if (state.encryptionEnabled && state.encryptionKey) {
+                    payload = await encryptData(state.encryptionKey, currentPlainContent);
+                }
+                const uploadResult = await uploadString(fileRef, payload);
 
-        // Update hash immediately from uploadResult if returned, otherwise fetch via storeFileHash
-        if (uploadResult && uploadResult.metadata && uploadResult.metadata.md5Hash) {
-            state.fileHashes[filePath] = uploadResult.metadata.md5Hash;
-        } else {
-            await storeFileHash(fileRef);
-        }
+                // Commit succeeded: update local cache, base snapshot, hash, and clear offline queue
+                saveToLocalCache(filename, currentPlainContent);
+                saveBaseSnapshot(filename, currentPlainContent);
 
-        // Also save hash to localStorage so background sync can skip downloading it again
-        const newHash = state.fileHashes[filePath];
-        if (newHash) {
-            saveToLocalCache(filename, null, newHash);
+                if (uploadResult && uploadResult.metadata && uploadResult.metadata.md5Hash) {
+                    state.fileHashes[filePath] = uploadResult.metadata.md5Hash;
+                } else {
+                    await storeFileHash(fileRef);
+                }
+
+                const newHash = state.fileHashes[filePath];
+                if (newHash) {
+                    saveToLocalCache(filename, null, newHash);
+                }
+                clearFilePending(filename);
+                return;
+            } catch (err) {
+                if (err && err.message === 'CONFLICT_DETECTED' && attempt < maxMergeAttempts - 1) {
+                    // Gracefully 3-way merge remote changes with local edits instead of blocking or overwriting
+                    console.log(`[OfflineSync] ETag conflict on ${filename}; performing 3-way merge (attempt ${attempt + 1})...`);
+                    const previousHash = state.fileHashes[filePath];
+                    const remoteContent = await getCsvContentFromCloud(filename, null);
+                    if (remoteContent && remoteContent !== 'NOT_MODIFIED') {
+                        const baseContent = getBaseSnapshot(filename);
+                        currentPlainContent = mergeFileContent(filename, baseContent, currentPlainContent, remoteContent);
+                        saveToLocalCache(filename, currentPlainContent);
+                        applyFileContentToState(filename, currentPlainContent);
+                        continue;
+                    }
+                    // Could not load remote file to merge — restore hash and abort so we never blind-overwrite
+                    if (previousHash !== undefined) {
+                        state.fileHashes[filePath] = previousHash;
+                    } else {
+                        delete state.fileHashes[filePath];
+                    }
+                    throw err;
+                }
+                if (isNetworkError(err)) {
+                    // Device dropped offline mid-upload; keep local copy and queue for reconnect sync
+                    console.warn(`[OfflineSync] Network error uploading ${filename}; queued for retry when online.`, err);
+                    markFilePending(filename);
+                    return;
+                }
+                throw err;
+            }
         }
     } finally {
         resolveCurrent();
@@ -316,6 +398,47 @@ export async function uploadFile(fileRef, content) {
             fileUploadQueues.delete(filePath);
         }
     }
+}
+
+let isFlushingOfflineQueue = false;
+
+/**
+ * Flushes all locally queued offline edits to Firebase Storage using 3-way merge on ETag conflict.
+ */
+export async function flushPendingOfflineUploads() {
+    if (!isOnline() || isFlushingOfflineQueue || USE_LOCAL_DATA) return false;
+    const queue = getPendingOfflineFiles();
+    const filenames = Object.keys(queue);
+    if (filenames.length === 0) return false;
+
+    isFlushingOfflineQueue = true;
+    let syncedAny = false;
+    try {
+        const userEmail = getRequiredEmail();
+        for (const filename of filenames) {
+            const cached = (window.Android && window.Android.readLocalCsv)
+                ? (() => { try { return window.Android.readLocalCsv(filename); } catch (_) { return null; } })()
+                : (() => { try { return localStorage.getItem(`expman_cache_${filename}`); } catch (_) { return null; } })();
+            if (!cached) {
+                clearFilePending(filename);
+                continue;
+            }
+            const fileRef = ref(state.storage, `${userEmail}/${filename}`);
+            await uploadFile(fileRef, cached);
+            syncedAny = true;
+        }
+        if (syncedAny) {
+            state.expenses.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+            renderAll();
+            toast('Offline changes synced!', 'success');
+        }
+    } catch (e) {
+        console.warn('[OfflineSync] Error flushing pending uploads:', e);
+    } finally {
+        isFlushingOfflineQueue = false;
+        updateOfflineBadge();
+    }
+    return syncedAny;
 }
 
 export async function reEncryptAllCloudData(enabling, newKey) {
@@ -848,21 +971,74 @@ window.syncCloudDataInBackground = syncCloudDataInBackground;
 
 let activeSyncCount = 0;
 
+/**
+ * Immediately clears any active sync lock and releases queued uploads.
+ * Called when the device transitions offline so stalled network calls never freeze writes.
+ */
+export function forceReleaseSyncLock() {
+    activeSyncCount = 0;
+    activeDataRefreshCount = 0;
+    state.cloudSyncInProgress = false;
+    const done = resolveActiveDataRefresh;
+    resolveActiveDataRefresh = null;
+    activeDataRefreshPromise = null;
+    if (done) done();
+    const syncInd = document.getElementById('sync-indicator');
+    if (syncInd) syncInd.classList.add('hidden');
+}
+
 export async function syncCloudDataInBackground(specificFiles = null) {
+    if (!isOnline()) {
+        updateOfflineBadge();
+        return;
+    }
     if (state.cloudSyncInProgress && !specificFiles) {
         console.log('[CloudSync] Skipping — general sync already in progress.');
         return;
     }
+
+    // Flush any locally queued offline edits BEFORE acquiring activeDataRefreshPromise
+    // so flushPendingOfflineUploads() -> uploadFile() never deadlocks waiting on itself.
+    if (hasPendingOfflineChanges()) {
+        await flushPendingOfflineUploads();
+    }
+
     activeSyncCount++;
     state.cloudSyncInProgress = true;
+    // Mark data-refresh phase active so concurrent uploads queue behind fresh ETags
+    if (activeDataRefreshCount === 0) {
+        activeDataRefreshPromise = new Promise((resolve) => {
+            resolveActiveDataRefresh = resolve;
+        });
+    }
+    activeDataRefreshCount++;
+    let dataRefreshReleased = false;
+    const releaseDataRefresh = () => {
+        if (dataRefreshReleased) return;
+        dataRefreshReleased = true;
+        activeDataRefreshCount = Math.max(0, activeDataRefreshCount - 1);
+        if (activeDataRefreshCount === 0) {
+            const done = resolveActiveDataRefresh;
+            resolveActiveDataRefresh = null;
+            activeDataRefreshPromise = null;
+            if (done) done();
+        }
+    };
+
     console.log('[CloudSync] Starting background sync...', specificFiles ? specificFiles : 'General');
     const syncInd = document.getElementById('sync-indicator');
     if (syncInd) syncInd.classList.remove('hidden');
 
     try {
+        // Re-check connectivity after flush
+        if (!isOnline()) {
+            updateOfflineBadge();
+            return;
+        }
+
         let filesToSync = specificFiles;
         if (!filesToSync) {
-            filesToSync = ['metadata.csv', 'scheduled_transaction.csv', 'user_settings.json', 'location.csv'];
+            filesToSync = ['metadata.csv', 'scheduled_transaction.csv', 'user_settings.json', 'location.csv', 'activity_history.json'];
             
             if (state.loadedYears && state.loadedYears.size > 0) {
                 for (const year of state.loadedYears) {
@@ -903,63 +1079,15 @@ export async function syncCloudDataInBackground(specificFiles = null) {
             const filePath = `${userEmail}/${filename}`;
             const hashToSave = state.fileHashes[filePath] || '';
 
-            // Save fresh cloud data to Android local cache or web cache
+            // Skip overwriting files that have pending offline edits
+            if (hasPendingOfflineChanges(filename)) continue;
+
+            // Save fresh cloud data to local cache and update 3-way merge base snapshot
             saveToLocalCache(filename, content, hashToSave);
+            saveBaseSnapshot(filename, content);
 
-            // Re-parse and update state
-            if (filename.endsWith('.csv') && filename !== 'metadata.csv' && filename !== 'scheduled_transaction.csv' && filename !== 'balance.csv' && filename !== 'location.csv') {
-                // Year CSV
-                const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
-                const rows = parsed.data.map(normalizeRow).filter(r => r !== null);
-                const year = parseInt(filename);
-
-                // Replace existing entries for this year
-                state.expenses = state.expenses.filter(e => {
-                    const eYear = parseInt(e.date.substring(0, 4));
-                    return eYear !== year;
-                });
-                // Replace this year's trash snapshot too, then only add active rows.
-                state.trash = (state.trash || []).filter(e => parseInt((e.date || '').substring(0, 4)) !== year)
-                    .concat(rows.filter(r => r.deleted));
-                state.expenses = state.expenses.concat(rows.filter(r => !r.deleted));
+            if (applyFileContentToState(filename, content)) {
                 hasChanges = true;
-            } else if (filename === 'metadata.csv') {
-                const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
-                applyMetadataFromParsed(parsed.data);
-                hasChanges = true;
-            } else if (filename === 'location.csv') {
-                const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
-                state.locationsConfig = parseLocationRows(parsed.data);
-                hasChanges = true;
-            } else if (filename === 'scheduled_transaction.csv') {
-                const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
-                state.scheduledTransactions = parsed.data.map(parseScheduledRow).filter(r => !isNaN(r.amount));
-                hasChanges = true;
-            } else if (filename === 'balance.csv') {
-                const parsed = Papa.parse(content.trim(), { header: true, skipEmptyLines: true });
-                state.balanceData = parsed.data.map(parseBalanceRow).filter(r => !isNaN(r.amount));
-                state.balanceData.sort((a, b) => b.date.localeCompare(a.date));
-                hasChanges = true;
-            } else if (filename === 'user_settings.json') {
-                try {
-                    const settings = JSON.parse(content);
-                    if (applyUserSettings(settings)) hasChanges = true;
-                } catch (e) { }
-            } else if (filename === 'split_bills.json') {
-                try {
-                    const data = JSON.parse(content);
-                    if (data && Array.isArray(data.bills)) {
-                        state.splitBills = data.bills;
-                    } else if (Array.isArray(data)) {
-                        state.splitBills = data;
-                    }
-                    if (data && Array.isArray(data.recentPeople)) {
-                        state.splitRecentPeople = data.recentPeople;
-                    }
-                    localStorage.setItem('expman_split_bills', JSON.stringify(state.splitBills));
-                    localStorage.setItem('expman_split_recent_people', JSON.stringify(state.splitRecentPeople));
-                    hasChanges = true;
-                } catch (e) { }
             }
         }
 
@@ -974,14 +1102,19 @@ export async function syncCloudDataInBackground(specificFiles = null) {
             console.log('[CloudSync] Background sync complete, no changes.');
         }
 
+        // Release queued uploads now that cloud data and ETags are up-to-date
+        // (and before processScheduledTransactions so its uploads never deadlock).
+        releaseDataRefresh();
+
         // Check and process scheduled transactions against the latest cloud data
-        const processedSchedules = await processScheduledTransactions();
+        const processedSchedules = isOnline() ? await processScheduledTransactions() : false;
         if (processedSchedules) {
             renderAll();
         }
     } catch (e) {
         console.error('[CloudSync] Background sync failed:', e);
     } finally {
+        releaseDataRefresh();
         activeSyncCount = Math.max(0, activeSyncCount - 1);
         if (activeSyncCount === 0) {
             state.cloudSyncInProgress = false;

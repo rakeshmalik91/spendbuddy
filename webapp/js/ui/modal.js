@@ -115,11 +115,6 @@ export function closeModal() {
 }
 
 export function openDeleteModal(idx) {
-    // Block deletes while background cloud sync is refreshing data
-    if (state.cloudSyncInProgress) {
-        toast('Please wait for cloud sync to complete...', 'error');
-        return;
-    }
     const e = state.expenses[idx];
     if (!e) return;
     const year = e.date.split('-')[0];
@@ -148,10 +143,6 @@ export function openDeleteModal(idx) {
 }
 
 export function openDeleteMultipleModal(indices, customTitle, customMessage) {
-    if (state.cloudSyncInProgress) {
-        toast('Please wait for cloud sync to complete...', 'error');
-        return;
-    }
     if (!Array.isArray(indices) || indices.length === 0) return;
 
     const validIndices = indices.filter(idx => typeof idx === 'number' && idx >= 0 && idx < state.expenses.length);

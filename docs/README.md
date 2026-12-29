@@ -18,7 +18,7 @@ flowchart TD
         Auth["Zero-Wait Optimistic Auth"]
         Crypto["PBKDF2 & AES-GCM 256-bit Encryption"]
         LocalCache["IndexedDB & LocalStorage Caches"]
-        AndroidCache["Android SiteCache ETag Revalidation"]
+        AndroidCache["Android SiteCache & CDN Offline Cache"]
     end
 
     subgraph CoreEngine["2. Core Calculation & Processing Engine"]
@@ -57,12 +57,13 @@ flowchart TD
 | **Amount Expression Evaluator** | [expression-as-amount.md](architecture/expression-as-amount.md) | Live arithmetic evaluation in amount fields (`127+100+30`), regex validation, and CSV expression persistence. |
 | **Google Drive Periodic Backups** | [google-drive-backup.md](architecture/google-drive-backup.md) | Client-driven periodic backups on app launch, GIS Web OAuth, multipart zip generation, and automated retention pruning. |
 | **Custom Keyword Mappings** | [keyword-mappings.md](architecture/keyword-mappings.md) | Priority-0 rule engine overriding default category, type, and payment mode heuristics with batch execution on historical transactions. |
-| **Login, Auth & Offline Caching** | [login-and-caching.md](architecture/login-and-caching.md) | Zero-wait optimistic login, client-side AES-GCM encryption, IndexedDB caching, and Android WebView ETag asset revalidation. |
+| **Login, Auth & Offline Caching** | [login-and-caching.md](architecture/login-and-caching.md) | Zero-wait optimistic login, client-side AES-GCM encryption, IndexedDB caching, Android WebView cache-first boot, and manual `Settings → App Update` / pull-to-refresh. |
+| **Offline Mode & 3-Way Merge Sync** | [offline-mode-and-sync.md](architecture/offline-mode-and-sync.md) | Complete site+CDN caching, offline status badge (`Offline · N files`), offline encrypted unlock, connectivity-verified refresh, complete entity/source support matrix, and 3-way merge across all CSV/JSON files. |
 | **SMS & Email Inbox Analysis** | [sms-email-analysis.md](architecture/sms-email-analysis.md) | Native Android IMAP + SMS reader, ML Kit NLP entity extraction, cross-source deduplication, and approval flows. |
 | **Scheduled Transactions** | [scheduled-transactions.md](architecture/scheduled-transactions.md) | Recurrence scheduler, silent addition (single txn in last 3 days), modal approval (multiple / >3 days), and ETag rollback. |
-| **Split Tool** | [split-tool.md](architecture/split-tool.md) | Multi-participant expense splitting, payer/participant roles, share tracking, settlement status, and CSV persistence with JSON participant array. |
-| **Activity History** | [activity-history.md](architecture/activity-history.md) | Full audit trail of user actions (add/edit/delete/restore/import), change tracking, 2000-entry cap, Firebase JSON persistence, and trash recovery integration. |
-| **Trash (Soft Delete)** | [trash-feature.md](architecture/trash-feature.md) | Soft deletion with `deleted` flag in CSV, in-memory trash array, Activity History restore flow, rollback on save failure, and split transaction handling. |
+| **Split Tool** | [split-tool.md](architecture/split-tool.md) | Multi-participant expense splitting, payer/participant roles, share tracking, settlement status, JSON persistence, dedicated bill Trash, restore/permanent delete, and shared retention cleanup. |
+| **Activity History** | [activity-history.md](architecture/activity-history.md) | Transaction audit trail across manual, Quick Add, inline/batch edit, SMS/Email approval, scheduler, Refund Action, refund linking, deletion, and restore; before/after diffs, conflict-aware Firebase JSON persistence, and trash recovery. |
+| **Trash (Soft Delete)** | [trash-feature.md](architecture/trash-feature.md) | Soft deletion with `deleted` flag in CSV, in-memory transaction Trash, Activity History restore flow, 30/60/90-day retention (90-day default), activity-history cleanup, and matching Split Tool bill retention. |
 
 ---
 
@@ -78,6 +79,12 @@ This repository follows the **"Doc-Centric + Agent-Indexed" Pattern**:
 2. **For AI Agents (Antigravity & Coding Assistants)**:
    - [`.agents/AGENTS.md`](../.agents/AGENTS.md) contains the **Architecture & Knowledge Index** mapping features and critical invariants directly to these canonical guides.
    - Eliminates documentation duplication, provides instant single-hop navigation, and keeps AI pair programmers perfectly aligned with architectural constraints.
+
+---
+
+## 🧾 Activity History Regression Tests
+
+The transaction activity capture contract is covered by [`webapp/tests/activity_capture.test.js`](../webapp/tests/activity_capture.test.js). Run `npm test` from `webapp/` after changing any transaction mutation or approval path. The suite includes a scheduler execution test and source-wiring assertions for the other commit paths.
 
 ---
 

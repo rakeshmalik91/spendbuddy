@@ -1,7 +1,7 @@
-import { ref, uploadString } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+import { ref } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getRequiredEmail } from "./auth.js";
 import { state } from "../core/state.js";
-import { getCsvContent } from "./storage.js";
+import { getCsvContent, uploadFile } from "./storage.js";
 import { stripEmojiPrefix, normalizeTxnType } from "../utils/category_helpers.js";
 
 export function applyUserSettings(settings) {
@@ -172,7 +172,7 @@ export async function loadUserSettings() {
 async function saveUserSettings(settings) {
     const userEmail = getRequiredEmail();
     const fileRef = ref(state.storage, `${userEmail}/user_settings.json`);
-    await uploadString(fileRef, JSON.stringify(settings, null, 2));
+    await uploadFile(fileRef, JSON.stringify(settings, null, 2));
 }
 
 export async function updateUserSettings(updates) {

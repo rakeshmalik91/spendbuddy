@@ -2,7 +2,7 @@ import { state } from "../core/state.js";
 import { escHtml, formatDate, toast, hasMatchingTxnId, getTxnIdList, isRefundTxn, isSystemTxnId, getDisplaySource } from "../utils/helpers.js";
 import { saveYearCSV } from "./form.js";
 import { renderAll } from "./render_all.js";
-import { $, $$ } from "../core/init.js";
+import { $, $$, showLoader, hideLoader } from "../core/init.js";
 import { SYSTEM_TXN_PREFIX_TXN } from "../../config.js";
 
 /**
@@ -292,6 +292,16 @@ export function openRefundLinkingModal(txnIdx) {
     };
 
     overlay.querySelector('#btn-save-rl')?.addEventListener('click', async () => {
+        const saveBtn = overlay.querySelector('#btn-save-rl');
+        const cancelBtn = overlay.querySelector('#btn-cancel-rl');
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving...';
+        }
+        if (cancelBtn) cancelBtn.disabled = true;
+        showLoader('Saving transaction links...');
+
+        const beforeTxnIds = new Map((state.expenses || []).map(txn => [txn, txn.txnId]));
         const modifiedYears = new Set([targetTxn.date.slice(0, 4)]);
 
         if (isTargetRefund) {
@@ -344,16 +354,28 @@ export function openRefundLinkingModal(txnIdx) {
             });
         }
 
-        toast('Saving links...', 'info');
         try {
             for (const year of modifiedYears) {
                 await saveYearCSV(year);
+            }
+            const { recordActivity } = await import("../services/activity.js");
+            for (const [txn, previousTxnId] of beforeTxnIds) {
+                if (previousTxnId !== txn.txnId) {
+                    await recordActivity({ action: 'updated', type: 'txn', source: txn.source || 'manual', txn, changes: { txnId: { from: previousTxnId, to: txn.txnId } } });
+                }
             }
             toast('Transaction links updated!', 'success');
             closeModal();
             renderAll();
         } catch (e) {
             toast('Error saving links', 'error');
+        } finally {
+            hideLoader();
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Save Links';
+            }
+            if (cancelBtn) cancelBtn.disabled = false;
         }
     });
 }

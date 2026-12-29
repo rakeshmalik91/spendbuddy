@@ -10,6 +10,8 @@ export const state = {
     chartInstances: {},
     sortCol: 'date',
     sortAsc: false,
+    filterScheduleId: null,
+    filterScheduleLabel: '',
     timeMode: 'month',
     previousView: 'dashboard',
     historicalLoaded: false,

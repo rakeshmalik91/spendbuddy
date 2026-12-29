@@ -2,11 +2,76 @@ import { state } from "../core/state.js";
 import { openModal } from "../ui/modal.js";
 import { showLoader, hideLoader, $ } from "../core/init.js";
 import { toast, validatePasswordStrength } from "../utils/helpers.js";
-import { deriveKey } from "../utils/crypto.js";
+import { deriveKey, encryptData, decryptData } from "../utils/crypto.js";
 import { reEncryptAllCloudData } from "./storage.js";
 import { updateUserSettings } from "./user_settings.js";
 import { verifyPassword, changeUserPassword } from "./auth.js";
 import { getDownloadURL, ref } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+import { isOnline, isNetworkError } from "./offline_sync.js";
+
+const ENC_VERIFIER_KEY = 'expman_enc_verifier';
+const ENC_VERIFIER_PLAINTEXT = 'spendbuddy_ok';
+
+/**
+ * Stores a small AES-GCM encrypted sentinel locally so encrypted accounts can
+ * verify their password and unlock offline without calling Firebase Auth.
+ */
+export async function storeEncryptionVerifier(key) {
+    try {
+        if (!key) {
+            localStorage.removeItem(ENC_VERIFIER_KEY);
+            return;
+        }
+        const token = await encryptData(key, ENC_VERIFIER_PLAINTEXT);
+        localStorage.setItem(ENC_VERIFIER_KEY, token);
+    } catch (e) {
+        console.warn('Could not store offline encryption verifier:', e);
+    }
+}
+
+/**
+ * Verifies the password locally when offline by deriving the AES-GCM key and
+ * decrypting either the saved verifier sentinel or a locally cached ENC: file.
+ */
+export async function verifyPasswordOffline(password) {
+    const key = await deriveKey(password);
+    const verifier = localStorage.getItem(ENC_VERIFIER_KEY);
+    if (verifier && verifier.startsWith('ENC:')) {
+        try {
+            const plain = await decryptData(key, verifier);
+            if (plain === ENC_VERIFIER_PLAINTEXT) return key;
+        } catch (_) {
+            throw new Error('Incorrect password');
+        }
+        throw new Error('Incorrect password');
+    }
+
+    // Fallback for accounts unlocked before the verifier sentinel existed:
+    // try decrypting any locally cached ENC: file.
+    const candidates = [
+        `${new Date().getFullYear()}.csv`,
+        'balance.csv',
+        'scheduled_transaction.csv',
+        'metadata.csv',
+        'location.csv'
+    ];
+    for (const filename of candidates) {
+        const raw = (typeof window !== 'undefined' && window.Android && typeof window.Android.readLocalCsv === 'function')
+            ? (() => { try { return window.Android.readLocalCsv(filename); } catch (_) { return null; } })()
+            : (() => { try { return localStorage.getItem(`expman_cache_${filename}`); } catch (_) { return null; } })();
+        if (raw && raw.startsWith('ENC:')) {
+            try {
+                await decryptData(key, raw);
+                await storeEncryptionVerifier(key);
+                return key;
+            } catch (_) {
+                throw new Error('Incorrect password');
+            }
+        }
+    }
+
+    throw new Error('Cannot verify password offline. Please connect once online to unlock.');
+}
 
 export async function getEncryptionStatus(email) {
     try {
@@ -66,10 +131,26 @@ export function setupUnlockForm(onUnlockSuccess) {
             unlockError.style.display = 'none';
             showLoader('Unlocking data...');
 
-            // Verify password with Firebase to ensure it's correct
-            await verifyPassword(pwd);
+            let derivedKey = null;
+            const nativeOffline = typeof window !== 'undefined' && window.Android && typeof window.Android.isOnline === 'function' && !window.Android.isOnline();
+            if (isOnline() && !nativeOffline) {
+                try {
+                    await verifyPassword(pwd);
+                    derivedKey = await deriveKey(pwd);
+                    await storeEncryptionVerifier(derivedKey);
+                } catch (authErr) {
+                    if (isNetworkError(authErr)) {
+                        // Network dropped or captive portal: verify locally via AES-GCM tag
+                        derivedKey = await verifyPasswordOffline(pwd);
+                    } else {
+                        throw authErr;
+                    }
+                }
+            } else {
+                derivedKey = await verifyPasswordOffline(pwd);
+            }
 
-            state.encryptionKey = await deriveKey(pwd);
+            state.encryptionKey = derivedKey;
             document.getElementById('unlock-overlay').style.display = 'none';
 
             await onUnlockSuccess();
@@ -125,6 +206,7 @@ export function setupEncryptionSettings() {
                     // Set new state for subsequent uploads
                     state.encryptionKey = enabling ? key : null;
                     state.encryptionEnabled = enabling;
+                    await storeEncryptionVerifier(enabling ? key : null);
 
                     // Update settings
                     await updateUserSettings({ encryptionEnabled: enabling });
@@ -184,6 +266,9 @@ export function setupEncryptionSettings() {
                         await reEncryptAllCloudData(state.encryptionEnabled, newKey);
 
                         state.encryptionKey = newKey; // Update to new key
+                        if (state.encryptionEnabled) {
+                            await storeEncryptionVerifier(newKey);
+                        }
 
                         await changeUserPassword(newPwd);
                         toast('Password updated successfully', 'success');

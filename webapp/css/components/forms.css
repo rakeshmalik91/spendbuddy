@@ -772,3 +772,70 @@ input:checked+.toggle-slider:before {
     opacity: 0.45;
     cursor: not-allowed;
 }
+
+/* Expandable original SMS/Email content on suggestion cards */
+.sms-suggestion-main {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.btn-preview-suggestion {
+    background: none;
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    cursor: pointer;
+    padding: 3px 6px;
+    border-radius: 4px;
+    line-height: 1;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.btn-preview-suggestion:hover,
+.btn-preview-suggestion[aria-expanded="true"] {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: var(--border-subtle);
+    color: var(--text-main);
+}
+
+.suggestion-raw-body {
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+    cursor: text;
+}
+
+.suggestion-raw-body.hidden {
+    display: none;
+}
+
+.suggestion-raw-details {
+    margin-top: 2px;
+}
+
+.suggestion-raw-details > summary {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+}
+
+.suggestion-raw-details > summary:hover {
+    color: var(--text-main);
+}
+
+.suggestion-raw-details[open] > summary {
+    margin-bottom: 6px;
+    color: var(--text-main);
+}

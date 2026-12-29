@@ -298,7 +298,7 @@ public class MainActivity extends AppCompatActivity {
 
         ViewCompat.setOnApplyWindowInsetsListener(container, (view, insets) -> {
             androidx.core.graphics.Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            view.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            view.setPadding(systemBars.left, systemBars.top, systemBars.right, 0);
             return insets;
         });
         setContentView(container);
@@ -488,22 +488,101 @@ public class MainActivity extends AppCompatActivity {
             }
 
             final boolean finalLocalAvailable = localAvailable;
-            final String finalUrl = finalLocalAvailable ? localHost : AppConfig.WEB_URL;
-
-            checkAndClearCacheIfSiteChanged(finalUrl);
+            final boolean onlineNow = isNetworkAvailable();
 
             runOnUiThread(() -> {
+                webView.getSettings().setCacheMode(onlineNow ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
                 if (finalLocalAvailable) {
                     currentLoadedBaseUrl = localHost;
-                    webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
                     showDebugBadge();
                 } else {
                     currentLoadedBaseUrl = AppConfig.WEB_URL;
-                    webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
                     hideDebugBadge();
                 }
                 webView.loadUrl(currentLoadedBaseUrl);
+            });
+        }).start();
+    }
 
+    /**
+     * Checks whether the device currently has an active, validated internet connection.
+     */
+    public boolean isNetworkAvailable() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            android.net.Network network = cm.getActiveNetwork();
+            if (network == null) return false;
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            return caps != null
+                && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception e) {
+            Log.w("MainActivity", "Could not check network availability", e);
+            return true;
+        }
+    }
+
+    private void resetLoaderAndPullToRefresh() {
+        evaluateJavascript(
+            "if (window.hideLoader) window.hideLoader();" +
+            "var mc = document.querySelector('.main-content'); if (mc) mc.style.transform = '';" +
+            "var sc = document.getElementById('ptr-spinner-container'); if (sc) { sc.style.transform = ''; sc.style.transition = 'none'; }" +
+            "var sp = document.getElementById('ptr-spinner'); if (sp) { sp.classList.remove('ptr-spinning'); sp.style.opacity = '0'; sp.style.transform = ''; }"
+        );
+    }
+
+    /**
+     * Clears both the local SiteCache and Chromium WebView cache, then reloads the app
+     * directly from the remote server to pick up newly deployed website changes.
+     * Verifies both connectivity and server reachability BEFORE wiping any cached files
+     * so captive portals or flaky Wi-Fi can never brick the working offline app.
+     */
+    public void forceFullRefresh() {
+        if (!isNetworkAvailable()) {
+            Log.d("MainActivity", "Manual full refresh skipped while offline to protect cached app.");
+            Toast.makeText(this, "You are offline. Cannot update app cache right now.", Toast.LENGTH_SHORT).show();
+            resetLoaderAndPullToRefresh();
+            return;
+        }
+
+        final String targetUrl = (currentLoadedBaseUrl != null && !currentLoadedBaseUrl.isEmpty())
+            ? currentLoadedBaseUrl
+            : AppConfig.WEB_URL;
+        final String probeUrl = targetUrl.endsWith("/") ? targetUrl + "index.html" : targetUrl + "/index.html";
+
+        new Thread(() -> {
+            boolean reachable = false;
+            try {
+                URL url = new URL(probeUrl);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(3000);
+                conn.setRequestMethod("GET");
+                int code = conn.getResponseCode();
+                reachable = (code >= 200 && code < 300);
+                conn.disconnect();
+            } catch (Exception e) {
+                Log.w("MainActivity", "Reachability probe failed before refresh: " + e.getMessage());
+            }
+
+            final boolean canRefresh = reachable;
+            runOnUiThread(() -> {
+                if (!canRefresh) {
+                    Toast.makeText(MainActivity.this, "Server unreachable. Kept cached app intact.", Toast.LENGTH_SHORT).show();
+                    resetLoaderAndPullToRefresh();
+                    return;
+                }
+                Log.d("MainActivity", "Server reachable; clearing SiteCache and WebView cache for full refresh.");
+                if (siteCache != null) {
+                    siteCache.clearCache();
+                }
+                if (webView != null) {
+                    webView.clearCache(true);
+                    webView.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+                    webView.loadUrl(targetUrl);
+                }
             });
         }).start();
     }
@@ -724,45 +803,6 @@ public class MainActivity extends AppCompatActivity {
             })
             .setNegativeButton("Cancel", null)
             .show();
-    }
-
-    private void checkAndClearCacheIfSiteChanged(String finalUrl) {
-        try {
-            URL checkUrl = new URL(finalUrl + "/index.html");
-            HttpURLConnection conn = (HttpURLConnection) checkUrl.openConnection();
-            conn.setConnectTimeout(1500);
-            conn.setReadTimeout(1500);
-            conn.setRequestMethod("HEAD");
-            if (conn.getResponseCode() == 200) {
-                String currentETag = conn.getHeaderField("ETag");
-                if (currentETag == null) currentETag = "";
-                String currentLastModified = conn.getHeaderField("Last-Modified");
-                if (currentLastModified == null) currentLastModified = "";
-
-                SharedPreferences prefs = getSharedPreferences("ExpenseIQPrefs", Context.MODE_PRIVATE);
-                String savedETag = prefs.getString("site_etag", "");
-                String savedLastModified = prefs.getString("site_last_modified", "");
-                
-                boolean hasChanged = (!currentETag.isEmpty() && !currentETag.equals(savedETag)) || 
-                                     (!currentLastModified.isEmpty() && !currentLastModified.equals(savedLastModified));
-                                 
-                if (hasChanged) {
-                    Log.d("SpendBuddy", "Remote site changed, clearing cache");
-                    siteCache.clearCache();
-                    prefs.edit()
-                        .putString("site_etag", currentETag)
-                        .putString("site_last_modified", currentLastModified)
-                        .apply();
-                } else if (savedETag.isEmpty() && savedLastModified.isEmpty()) {
-                    prefs.edit()
-                        .putString("site_etag", currentETag)
-                        .putString("site_last_modified", currentLastModified)
-                        .apply();
-                }
-            }
-        } catch (Exception e) {
-            Log.w("SpendBuddy", "Failed to check if site changed: " + e.getMessage());
-        }
     }
 
     public void saveFileFromBase64(String base64Data, String filename) {

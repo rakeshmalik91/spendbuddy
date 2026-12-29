@@ -1,5 +1,5 @@
 import { renderDashboard, renderSelectedDayTransactions } from "./dashboard.js";
-import { removeTrashedTransactionsFromActiveState } from "../core/state.js";
+import { state, removeTrashedTransactionsFromActiveState } from "../core/state.js";
 import { renderChartsPage } from "./charts.js";
 import { populateFilterOptions } from "./filters.js";
 import { renderCalendar, populateNoteSuggestions } from "./form_dropdowns.js";
@@ -10,6 +10,7 @@ import { recomputePendingSmsTransactions } from "./sms_approval.js";
 import { renderSettings } from "./settings.js";
 import { renderBalanceTracker } from "./balance.js?v=4";
 import { renderKeywordMappings } from "./keyword_mappings.js";
+import { renderActivityHistoryList } from "./activity.js";
 
 /* ══════════════ RENDER ALL ══════════════ */
 
@@ -31,6 +32,11 @@ function _doRenderAll() {
     if (typeof renderSettings === 'function') renderSettings();
     if (typeof renderBalanceTracker === 'function') renderBalanceTracker();
     if (typeof renderKeywordMappings === 'function') renderKeywordMappings();
+    // Refresh the Activity History list live when background sync updates state.activityHistory
+    const activityView = typeof document !== 'undefined' ? document.getElementById('view-activity') : null;
+    if (state.activityLoaded && activityView && activityView.classList.contains('active') && typeof renderActivityHistoryList === 'function') {
+        renderActivityHistoryList();
+    }
 }
 
 let renderPending = false;
